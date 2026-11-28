@@ -249,3 +249,7 @@ scripts/                 test and signing scripts
 Tempo has **no third-party dependencies**. The glass UI, the data layer, the PDF writer and the QR encoder are all written in-house on top of .NET and WPF.
 
 Tempo is released under the [MIT License](LICENSE).
+
+---
+
+<p align="center"><sub>Built by Cole at <a href="https://coledonmedia.com">Cole Don Media</a> with Claude Code</sub></p>
