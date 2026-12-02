@@ -51,13 +51,17 @@ public static class Budget
         }
     }
 
+    /// <summary>Which period an over/near-budget alert belongs to: the month (in the user's time zone) or "total".</summary>
+    public static string PeriodKey(Project p, DateTime todayLocal) =>
+        p.BudgetPeriod == "Monthly" ? todayLocal.ToString("yyyy-MM", CultureInfo.InvariantCulture) : "total";
+
     /// <summary>Call after time is saved: tells the user once when a project passes 80% and once when it goes over.</summary>
     public static void Check(Project? p)
     {
         if (p == null) return;
         var u = Usage(p);
         if (u == null || u.Type is not ("Hours" or "Amount")) return;
-        var key = p.BudgetPeriod == "Monthly" ? DateTime.Now.ToString("yyyy-MM", CultureInfo.InvariantCulture) : "total";
+        var key = PeriodKey(p, State.TodayLocal);
         if (p.AlertPeriodKey != key) { p.AlertPeriodKey = key; p.AlertedWarn = p.AlertedOver = false; }
         if (u.Over && !p.AlertedOver) { p.AlertedOver = p.AlertedWarn = true; State.Toast(Loc.F("{0} is over budget", p.Name), true); State.Save(); }
         else if (u.Warn && !u.Over && !p.AlertedWarn) { p.AlertedWarn = true; State.Toast(Loc.F("{0} has used 80% of its budget", p.Name), true); State.Save(); }

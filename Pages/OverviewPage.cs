@@ -45,6 +45,9 @@ public class OverviewPage : PageBase
         row.Children.Add(timer); row.Children.Add(wk);
         root.Children.Add(row);
 
+        // ---- due soon ----
+        root.Children.Add(BuildDueSoonCard(now.Date));
+
         // ---- recent ----
         var recent = new StackPanel();
         var head = new Grid();
@@ -67,6 +70,49 @@ public class OverviewPage : PageBase
 
         Content = root;
         Tick();
+    }
+
+    Border BuildDueSoonCard(DateTime today)
+    {
+        var sp = new StackPanel();
+        sp.Children.Add(Ui.Text("Due soon", 18, "TextBrush", FontWeights.SemiBold));
+        sp.Children.Add(Ui.Text("Projects with a deadline coming up, soonest first.", 13, "MutedBrush").WithMargin(0, 2, 0, 10));
+        var due = Schedule.DueSoon(State.Data.Projects, today, 5);
+        if (due.Count == 0) sp.Children.Add(Ui.Text("Add a due date to a project to see it here.", 13, "FaintBrush", wrap: true).WithMargin(0, 4, 0, 2));
+        foreach (var p in due)
+        {
+            var dl = Schedule.NextDeadline(p)!.Value;
+            var dueTxt = Schedule.DueText(dl, today);
+            var (fg, bg) = Schedule.Brushes(Schedule.Level(dl, today));
+
+            var g = new Grid();
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            g.ColumnDefinitions.Add(new ColumnDefinition());
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var dot = Ui.Dot(p.Color, 12); dot.Margin = new Thickness(0, 0, 12, 0);
+            g.Children.Add(dot);
+            var names = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            names.Children.Add(Ui.Text(p.Name, 14.5, "TextBrush", FontWeights.SemiBold));
+            var sub = new List<string>();
+            var cn = State.ClientName(p);
+            if (cn.Length > 0) sub.Add(cn);
+            if (Schedule.DeadlineMilestone(p) is Milestone dm) sub.Add(Loc.F("Milestone: {0}", dm.Title));
+            else if (Schedule.NextMilestone(p) is Milestone nm) sub.Add(Loc.F("Next milestone: {0}", nm.Title));
+            if (sub.Count > 0) names.Children.Add(Ui.Text(string.Join("  ·  ", sub), 12.5, "MutedBrush"));
+            Grid.SetColumn(names, 1); g.Children.Add(names);
+            var pill = Ui.Pill(dueTxt, fg, bg); pill.Margin = new Thickness(12, 0, 0, 0);
+            pill.ToolTip = Fmt.Date(dl);
+            Grid.SetColumn(pill, 2); g.Children.Add(pill);
+
+            var row = new Button { Style = (Style)Application.Current.FindResource("GhostButton"), Content = g, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(8, 8, 8, 8), Cursor = System.Windows.Input.Cursors.Hand };
+            System.Windows.Automation.AutomationProperties.SetName(row, p.Name + ", " + dueTxt);
+            var pp = p;
+            row.Click += (_, _) => ProjectsPage.EditProject(pp);
+            sp.Children.Add(row);
+        }
+        var card = Ui.Card(sp);
+        card.Margin = new Thickness(0, 0, 0, 18);
+        return card;
     }
 
     Border BuildTimerCard()

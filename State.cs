@@ -63,6 +63,7 @@ public static class State
         Data.Settings ??= new(); Data.Billing ??= new(); Data.Timer ??= new();
         Data.Clients ??= new(); Data.Expenses ??= new(); Data.Trash ??= new(); Data.Recurring ??= new();
         foreach (var s in Data.Sessions) s.Tags ??= new();
+        foreach (var p in Data.Projects) { p.Milestones ??= new(); p.Notes ??= ""; }
         if (string.IsNullOrWhiteSpace(Data.Settings.TimeZoneId)) Data.Settings.TimeZoneId = TimeZoneInfo.Local.Id;
 
         // Older data keeps the client as text on each project; turn those into real client records (merged by name).

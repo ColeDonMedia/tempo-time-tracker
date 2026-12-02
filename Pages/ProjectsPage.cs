@@ -68,6 +68,40 @@ public class ProjectsPage : PageBase
                 bsp.Children.Add(Ui.Progress(usage.Fraction, usage.Over ? "DangerBrush" : usage.Warn ? "WarnBrush" : "AccentGradientBrush").WithMargin(0, 6, 0, 0));
             sp.Children.Add(bsp);
         }
+        var today = State.TodayLocal;
+        var next = Schedule.NextDeadline(p);
+        if (next is DateTime nd)
+        {
+            var (fg, bg) = Schedule.Brushes(Schedule.Level(nd, today));
+            var pill = Ui.Pill(Schedule.DueText(nd, today), fg, bg).HorizontalLeft().WithMargin(0, 14, 0, 0);
+            pill.ToolTip = Fmt.Date(nd);
+            sp.Children.Add(pill);
+        }
+        var (msDone, msTotal) = Schedule.Progress(p);
+        if (msTotal > 0)
+        {
+            var msp = new StackPanel { Margin = new Thickness(0, 14, 0, 0) };
+            msp.Children.Add(Ui.Text(Loc.F("{0} of {1} milestones", msDone, msTotal), 12, "MutedBrush"));
+            msp.Children.Add(Ui.Progress(msDone / (double)msTotal, msDone == msTotal ? "GoodBrush" : "AccentGradientBrush").WithMargin(0, 6, 0, 4));
+            foreach (var m in Schedule.Open(p).Take(4))
+            {
+                var label = new Grid();
+                label.ColumnDefinitions.Add(new ColumnDefinition()); label.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                label.Children.Add(new TextBlock { Text = m.Title, TextWrapping = TextWrapping.Wrap, FontSize = 13 });
+                if (m.DueDate is DateTime md)
+                {
+                    var lvl = Schedule.Level(md, today);
+                    var dt = Ui.Text(Fmt.Date(md), 11.5, lvl == DueLevel.Later ? "FaintBrush" : Schedule.Brushes(lvl).Fg).WithMargin(10, 0, 0, 0);
+                    Grid.SetColumn(dt, 1); label.Children.Add(dt);
+                }
+                var cb = new CheckBox { Content = label, Margin = new Thickness(0, 4, 0, 0), IsChecked = false };
+                System.Windows.Automation.AutomationProperties.SetName(cb, Loc.T("Mark milestone done") + ": " + m.Title);
+                var mm = m;
+                cb.Checked += (_, _) => { Schedule.SetDone(mm, true, DateTime.UtcNow); State.Notify(); };
+                msp.Children.Add(cb);
+            }
+            sp.Children.Add(msp);
+        }
         if (!p.Billable) sp.Children.Add(Ui.Pill("Non-billable", "WarnBrush", "WarnSoftBrush").HorizontalLeft().WithMargin(0, 10, 0, 0));
 
         var actions = new WrapPanel { Margin = new Thickness(0, 14, 0, 0) };
@@ -195,6 +229,24 @@ public class ProjectsPage : PageBase
         bt.SelectionChanged += (_, _) => UpdateBudgetUi();
         UpdateBudgetUi();
 
+        // ---- due date, notes, milestones
+        var due = Ui.Input(editing?.DueDate is DateTime dd0 ? dd0.ToString("yyyy-MM-dd") : "", "yyyy-mm-dd");
+        var notes = Ui.Input(editing?.Notes ?? "", ""); notes.AcceptsReturn = true; notes.MinHeight = 64; notes.TextWrapping = TextWrapping.Wrap; notes.VerticalContentAlignment = VerticalAlignment.Top;
+        var msRows = new List<MilestoneRow>();
+        var msList = new StackPanel();
+        void AddMilestoneRow(Milestone? m)
+        {
+            var row = new MilestoneRow(m);
+            row.Remove = Ui.IconBtn(Icons.Trash, "Remove milestone", () => { msRows.Remove(row); msList.Children.Remove(row.Panel); });
+            row.Build();
+            msRows.Add(row); msList.Children.Add(row.Panel);
+        }
+        foreach (var m in editing?.Milestones ?? new()) AddMilestoneRow(m);
+        var msBox = new StackPanel();
+        msBox.Children.Add(msList);
+        var addMs = Ui.Btn("Add milestone", () => AddMilestoneRow(null), "GhostButton", Icons.Plus).HorizontalLeft();
+        msBox.Children.Add(addMs);
+
         var err = Dialogs.ErrorLabel();
         string color = editing?.Color ?? "blue";
         var swatches = new StackPanel { Orientation = Orientation.Horizontal };
@@ -221,6 +273,9 @@ public class ProjectsPage : PageBase
         body.Children.Add(bill.WithMargin(0, 0, 0, 14));
         body.Children.Add(Ui.Field("BUDGET TYPE", bt));
         body.Children.Add(bvRow);
+        body.Children.Add(Ui.Field("DUE DATE", due));
+        body.Children.Add(Ui.Field("MILESTONES", msBox));
+        body.Children.Add(Ui.Field("NOTES", notes));
         body.Children.Add(Ui.Field("COLOUR", swatches));
         body.Children.Add(err);
 
@@ -230,10 +285,23 @@ public class ProjectsPage : PageBase
             if (cc.SelectedItem is not Client client || client.Id == "__new") { Dialogs.SetError(err, "Choose or create a client for this project."); return false; }
             if (!Ui.TryDec(rate.Text, out var r) || r < 0) { Dialogs.SetError(err, "Enter an hourly rate like 85 or 37.50."); return false; }
             decimal cr = 0;
-            if (costRate.Text.Trim().Length > 0 && (!Ui.TryDec(costRate.Text, out cr) || cr < 0)) { Dialogs.SetError(err, "Enter an hourly rate like 85 or 37.50."); return false; }
+            if (costRate.Text.Trim().Length > 0 && (!Ui.TryDec(costRate.Text, out cr) || cr < 0)) { Dialogs.SetError(err, "Enter a cost per hour like 40 or 22.50."); return false; }
             var type = TypeKey((string)bt.SelectedItem);
             decimal bval = 0;
             if (type != "None" && (!Ui.TryDec(bv.Text, out bval) || bval <= 0)) { Dialogs.SetError(err, "Enter a budget like 40 or 1500."); return false; }
+
+            DateTime? dueV = null;
+            if (due.Text.Trim().Length > 0) { if (!Ui.TryDate(due.Text, out var dueD)) { Dialogs.SetError(err, "Date should look like 2026-11-30."); return false; } dueV = dueD.Date; }
+            var keep = new List<(MilestoneRow Row, string Title, DateTime? Date)>();   // applied only once everything validates
+            foreach (var mr in msRows)
+            {
+                var title = mr.Title.Text.Trim(); var dtxt = mr.Date.Text.Trim();
+                if (title.Length == 0 && dtxt.Length == 0) continue;            // a blank row is just dropped
+                if (title.Length == 0) { Dialogs.SetError(err, "Give each milestone a title, or remove it."); return false; }
+                DateTime? md = null;
+                if (dtxt.Length > 0) { if (!Ui.TryDate(dtxt, out var mdd)) { Dialogs.SetError(err, "Date should look like 2026-11-30."); return false; } md = mdd.Date; }
+                keep.Add((mr, title, md));
+            }
 
             var p = editing ?? new Project();
             var period = type is "Hours" or "Amount" && (string)bp.SelectedItem == "Per month" ? "Monthly" : "Total";
@@ -241,10 +309,49 @@ public class ProjectsPage : PageBase
             p.Name = name.Text.Trim(); p.ClientId = client.Id; p.Client = client.Name; p.ClientEmail = client.Email; p.ClientAddress = client.Address;
             p.HourlyRate = Math.Round(r, 2); p.Color = color; p.Billable = bill.IsChecked == true; p.CostRate = Math.Round(cr, 2);
             p.BudgetType = type; p.BudgetValue = type == "None" ? 0 : bval; p.BudgetPeriod = period;
+            p.DueDate = dueV; p.Notes = notes.Text.Trim(); p.Milestones = keep.Select(k => k.Row.Apply(k.Title, k.Date)).ToList();
             if (editing == null) State.Data.Projects.Add(p);
             State.Notify();
             State.Toast(editing == null ? Loc.F("Project “{0}” created", p.Name) : "Project updated");
             return true;
         }, 520);
+    }
+
+    /// <summary>One editable milestone line in the project dialog: tick, title, optional date, remove.</summary>
+    sealed class MilestoneRow
+    {
+        readonly Milestone? src;
+        public readonly CheckBox Done = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+        public readonly TextBox Title, Date;
+        public Button Remove = null!;
+        public readonly Grid Panel = new() { Margin = new Thickness(0, 0, 0, 8) };
+        public MilestoneRow(Milestone? m)
+        {
+            src = m;
+            Done.IsChecked = m?.Done == true;
+            System.Windows.Automation.AutomationProperties.SetName(Done, Loc.T("Mark milestone done"));
+            Title = Ui.Input(m?.Title ?? "", "Milestone title");
+            Date = Ui.Input(m?.DueDate is DateTime d ? d.ToString("yyyy-MM-dd") : "", "yyyy-mm-dd");
+            Date.Width = 112; Date.Margin = new Thickness(8, 0, 0, 0);
+        }
+        public void Build()
+        {
+            Panel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Panel.ColumnDefinitions.Add(new ColumnDefinition());
+            Panel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Panel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Grid.SetColumn(Title, 1); Grid.SetColumn(Date, 2); Grid.SetColumn(Remove, 3);
+            Remove.Margin = new Thickness(4, 0, 0, 0); Remove.Padding = new Thickness(4);
+            Panel.Children.Add(Done); Panel.Children.Add(Title); Panel.Children.Add(Date); Panel.Children.Add(Remove);
+        }
+        /// <summary>The milestone this row stands for (the original object when it had one, so ids survive), with the row's values.</summary>
+        public Milestone Apply(string title, DateTime? date)
+        {
+            var m = src ?? new Milestone();
+            m.Title = title; m.DueDate = date;
+            bool want = Done.IsChecked == true;
+            if (want != m.Done) Schedule.SetDone(m, want, DateTime.UtcNow);
+            return m;
+        }
     }
 }

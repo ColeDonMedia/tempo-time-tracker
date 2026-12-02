@@ -13,7 +13,8 @@ public class ClientsPage : PageBase
             Ui.Btn("New client", () => EditClient(null), "PrimaryButton", Icons.Plus)));
 
         var clients = d.Clients.Where(c => !c.Archived).OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-        if (clients.Count == 0)
+        var archived = d.Clients.Where(c => c.Archived).OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        if (clients.Count == 0 && archived.Count == 0)
             root.Children.Add(Ui.Card(Ui.Empty(Icons.Users, "No clients yet",
                 "Add the people and brands you bill. Projects, invoices and rates can inherit their details.",
                 Ui.Btn("Create your first client", () => EditClient(null), "PrimaryButton", Icons.Plus))));
@@ -21,6 +22,14 @@ public class ClientsPage : PageBase
         var wrap = new WrapPanel();
         foreach (var c in clients) wrap.Children.Add(Card(c));
         root.Children.Add(wrap);
+
+        if (archived.Count > 0)
+        {
+            root.Children.Add(Ui.Text("ARCHIVED", 11, "FaintBrush", FontWeights.SemiBold).WithMargin(4, 22, 0, 10));
+            var w2 = new WrapPanel();
+            foreach (var c in archived) w2.Children.Add(Card(c));
+            root.Children.Add(w2);
+        }
         Content = root;
     }
 
@@ -52,20 +61,41 @@ public class ClientsPage : PageBase
         sp.Children.Add(StatRow(("PROJECTS", projects.Count.ToString()), ("UNBILLED", Fmt.Money(unbilled)), ("OUTSTANDING", Fmt.Money(outstanding))));
 
         var actions = new WrapPanel { Margin = new Thickness(0, 14, 0, 0) };
-        actions.Children.Add(Ui.Btn("New project", () => ProjectsPage.EditProject(null, c), "PrimaryButton", Icons.Plus).WithMargin(0, 0, 8, 6));
-        actions.Children.Add(Ui.Btn("Invoice", () => { var p = projects.FirstOrDefault(); if (p != null) MainWindow.Instance.OpenInvoiceFor(p.Id); else State.Toast("Create a project first", true); }, "GlassButton", Icons.Doc).WithMargin(0, 0, 8, 6));
-        actions.Children.Add(Ui.IconBtn(Icons.Edit, "Edit client", () => EditClient(c)).WithMargin(0, 0, 2, 6));
+        if (!c.Archived)
+        {
+            actions.Children.Add(Ui.Btn("New project", () => ProjectsPage.EditProject(null, c), "PrimaryButton", Icons.Plus).WithMargin(0, 0, 8, 6));
+            actions.Children.Add(Ui.Btn("Invoice", () => { var p = ClientTools.InvoiceTarget(c); if (p != null) MainWindow.Instance.OpenInvoiceFor(p.Id); else State.Toast("Create a project first", true); }, "GlassButton", Icons.Doc).WithMargin(0, 0, 8, 6));
+            actions.Children.Add(Ui.IconBtn(Icons.Edit, "Edit client", () => EditClient(c)).WithMargin(0, 0, 2, 6));
+            actions.Children.Add(Ui.IconBtn(Icons.Archive, "Archive client", () =>
+            {
+                ClientTools.SetArchived(c, true); State.Notify(); State.Toast(Loc.F("{0} archived. Its projects are kept.", c.Name));
+            }).WithMargin(0, 0, 2, 6));
+        }
+        else
+            actions.Children.Add(Ui.Btn("Restore", () => { ClientTools.SetArchived(c, false); State.Notify(); }, "GlassButton", Icons.Archive).WithMargin(0, 0, 8, 6));
         actions.Children.Add(Ui.IconBtn(Icons.Trash, "Delete client", () => Delete(c), true).WithMargin(0, 0, 2, 6));
-        foreach (var ch in actions.Children.OfType<Button>())
+        var icons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
+        foreach (var ch in actions.Children.OfType<Button>().ToList())
         {
             bool labelled = ch.Content is StackPanel panel && panel.Children.Count > 1;
             ch.Padding = labelled ? new Thickness(10, 8, 10, 8) : new Thickness(4);
-            if (!labelled) ch.Margin = new Thickness(0, 0, 0, 6);
+            if (labelled) continue;
+            ch.Margin = new Thickness(0, 0, 0, 6);
+            actions.Children.Remove(ch); icons.Children.Add(ch);
         }
+        // The icon buttons sit in the header beside the name, so the labelled buttons get the full row.
+        var name = sp.Children[0];
+        sp.Children.RemoveAt(0);
+        var header = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(icons, Dock.Right);
+        icons.Margin = new Thickness(8, -2, -4, 0);
+        header.Children.Add(icons); header.Children.Add(name);
+        sp.Children.Insert(0, header);
         sp.Children.Add(actions);
 
         var card = Ui.Card(sp, 16);
         card.Width = 336; card.Margin = new Thickness(0, 0, 14, 16);
+        if (c.Archived) card.Opacity = 0.7;
         return card;
     }
 

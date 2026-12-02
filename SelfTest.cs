@@ -211,7 +211,112 @@ public static class SelfTest
         PolishTests();
         IntegrationTests();
         SquareTests();
+        ScheduleTests();
     }
+
+    // ---------- project due dates, milestones, client card helpers ----------
+    static void ScheduleTests()
+    {
+        var keepLang = Loc.Current;
+        Loc.Set("en");
+        var today = new DateTime(2026, 12, 2);
+        Milestone M(string title, int? inDays, bool done = false) => new() { Title = title, DueDate = inDays is int d ? today.AddDays(d) : null, Done = done };
+        Project P(string name, int? due, bool archived = false, params Milestone[] ms) { var p = new Project { Name = name, DueDate = due is int d ? today.AddDays(d) : null, Archived = archived }; p.Milestones.AddRange(ms); return p; }
+
+        // next deadline
+        Check("deadline: none when nothing is dated", Schedule.NextDeadline(P("a", null)) == null && Schedule.NextDeadline(P("a", null, false, M("m", null))) == null);
+        Check("deadline: the project due date alone", Schedule.NextDeadline(P("a", 10)) == today.AddDays(10));
+        Check("deadline: the earliest of project and open milestones", Schedule.NextDeadline(P("a", 10, false, M("m1", 4), M("m2", 7))) == today.AddDays(4));
+        Check("deadline: done milestones are ignored", Schedule.NextDeadline(P("a", 10, false, M("m1", 1, true), M("m2", 7))) == today.AddDays(7));
+        Check("deadline: only done milestones leaves the project date", Schedule.NextDeadline(P("a", 10, false, M("m1", 1, true))) == today.AddDays(10));
+        Check("deadline: a milestone can be the only date", Schedule.NextDeadline(P("a", null, false, M("m1", 3))) == today.AddDays(3));
+        var withTime = new Project { DueDate = new DateTime(2026, 12, 5, 23, 30, 0) };
+        Check("deadline: compared as calendar dates, time of day ignored", Schedule.NextDeadline(withTime) == new DateTime(2026, 12, 5));
+
+        // the milestone behind the deadline, and the next open milestone
+        var ms1 = P("a", 10, false, M("late", 7), M("soon", 4), M("undated", null));
+        Check("next milestone: earliest dated open one", Schedule.NextMilestone(ms1)?.Title == "soon");
+        Check("next milestone: undated open one when nothing is dated", Schedule.NextMilestone(P("a", null, false, M("x", null, true), M("y", null)))?.Title == "y");
+        Check("next milestone: none when all are done", Schedule.NextMilestone(P("a", 5, false, M("x", 1, true))) == null);
+        Check("deadline source: the milestone when it comes before the project date", Schedule.DeadlineMilestone(ms1)?.Title == "soon");
+        Check("deadline source: none when the project date is earlier or equal", Schedule.DeadlineMilestone(P("a", 2, false, M("m", 2))) == null && Schedule.DeadlineMilestone(P("a", 2, false, M("m", 9))) == null);
+
+        // progress
+        Check("progress: counts done of total", Schedule.Progress(P("a", null, false, M("1", 1, true), M("2", 2, true), M("3", 3))) == (2, 3));
+        Check("progress: empty project is 0 of 0", Schedule.Progress(P("a", null)) == (0, 0));
+
+        // due soon ordering
+        var overdue = P("Zed", -3); var tomorrow = P("Bravo", 1); var tomorrow2 = P("alpha", 1); var farOff = P("Far", 30);
+        var viaMs = P("ViaMilestone", 40, false, M("m", -1));
+        var arch = P("Archived", -10, true); var none = P("Undated", null); var doneOnly = P("DoneOnly", null, false, M("m", 2, true));
+        var order = Schedule.DueSoon(new[] { farOff, tomorrow, arch, none, overdue, doneOnly, tomorrow2, viaMs }, today, 10).Select(p => p.Name).ToList();
+        Check("due soon: overdue first, then by date, then name; archived and undated left out",
+            string.Join(",", order) == "Zed,ViaMilestone,alpha,Bravo,Far", string.Join(",", order));
+        Check("due soon: honours take", Schedule.DueSoon(new[] { farOff, tomorrow, overdue }, today, 2).Count == 2 && Schedule.DueSoon(new[] { farOff }, today, 0).Count == 0);
+
+        // due text and level
+        Check("due text: today", Schedule.DueText(today, today) == "Due today", Schedule.DueText(today, today));
+        Check("due text: tomorrow", Schedule.DueText(today.AddDays(1), today) == "Due tomorrow", Schedule.DueText(today.AddDays(1), today));
+        Check("due text: in several days", Schedule.DueText(today.AddDays(5), today) == "Due in 5 days", Schedule.DueText(today.AddDays(5), today));
+        Check("due text: overdue (singular and plural)", Schedule.DueText(today.AddDays(-1), today) == "Overdue by 1 day" && Schedule.DueText(today.AddDays(-4), today) == "Overdue by 4 days", Schedule.DueText(today.AddDays(-4), today));
+        Check("due level: overdue, soon (0 to 3 days) and later",
+            Schedule.Level(today.AddDays(-1), today) == DueLevel.Overdue && Schedule.Level(today, today) == DueLevel.Soon && Schedule.Level(today.AddDays(3), today) == DueLevel.Soon && Schedule.Level(today.AddDays(4), today) == DueLevel.Later);
+        Loc.Set("de");
+        Check("due text: translated", Schedule.DueText(today, today) != "Due today" && Schedule.DueText(today.AddDays(5), today) != "Due in 5 days" && Schedule.DueText(today.AddDays(-4), today) != "Overdue by 4 days");
+        Loc.Set(keepLang);
+
+        // ticking a milestone
+        var tick = M("t", 1); var at = new DateTime(2026, 12, 2, 10, 0, 0, DateTimeKind.Utc);
+        Schedule.SetDone(tick, true, at);
+        Check("milestone: ticking sets Done and DoneUtc", tick.Done && tick.DoneUtc == at);
+        Schedule.SetDone(tick, false, at.AddHours(1));
+        Check("milestone: unticking clears DoneUtc", !tick.Done && tick.DoneUtc == null);
+
+        // old data files and sync
+        var old = System.Text.Json.JsonSerializer.Deserialize<Workspace>("{\"Projects\":[{\"Id\":\"o1\",\"Name\":\"Old\",\"Milestones\":null,\"Notes\":null}]}")!;
+        State.Data = old; State.Normalize();
+        Check("normalize: old projects get empty milestones and notes", old.Projects[0].Milestones != null && old.Projects[0].Milestones.Count == 0 && old.Projects[0].Notes == "");
+        var t0 = new DateTime(2026, 12, 2, 12, 0, 0, DateTimeKind.Utc);
+        var remote = new Workspace(); var rp = new Project { Id = "sp1", Name = "Synced", DueDate = new DateTime(2026, 12, 20), Notes = "brief" };
+        rp.Milestones.Add(new Milestone { Id = "sm1", Title = "Draft", DueDate = new DateTime(2026, 12, 10), Done = true, DoneUtc = t0 });
+        remote.Projects.Add(rp);
+        var rf = Sync.Step(remote, new SyncState(), Array.Empty<SyncFile>(), "devR", "Rae", t0).Own;
+        var local = new Workspace();
+        Sync.Step(local, new SyncState(), new[] { rf }, "devL", "Lee", t0.AddMinutes(1));
+        var got = local.Projects.SingleOrDefault(x => x.Id == "sp1");
+        Check("sync: a project's due date, notes and milestones arrive with it",
+            got != null && got.DueDate == new DateTime(2026, 12, 20) && got.Notes == "brief" && got.Milestones.Count == 1 && got.Milestones[0].Title == "Draft" && got.Milestones[0].Done && got.Milestones[0].DueDate == new DateTime(2026, 12, 10) && got.Milestones[0].DoneUtc == t0);
+
+        // monthly alert period key uses the chosen calendar day (the user's time zone), not the machine clock
+        var monthly = new Project { BudgetPeriod = "Monthly" };
+        Check("budget alert key: monthly uses the given local day", Budget.PeriodKey(monthly, new DateTime(2027, 1, 15)) == "2027-01" && Budget.PeriodKey(monthly, new DateTime(2026, 12, 31)) == "2026-12");
+        Check("budget alert key: total budgets use one key", Budget.PeriodKey(new Project { BudgetPeriod = "Total" }, new DateTime(2027, 1, 15)) == "total");
+
+        // client card: which project the Invoice button bills
+        State.Data = new Workspace();
+        var cl = new Client { Id = "c1", Name = "Acme" };
+        var pa = new Project { Id = "pa", Name = "A", ClientId = "c1", HourlyRate = 100 }; var pb = new Project { Id = "pb", Name = "B", ClientId = "c1", HourlyRate = 100 };
+        var pc = new Project { Id = "pc", Name = "C", ClientId = "c1", HourlyRate = 100 }; var other = new Project { Id = "po", Name = "O", ClientId = "c2", HourlyRate = 1000 };
+        State.Data.Clients.Add(cl); State.Data.Projects.AddRange(new[] { pa, pb, pc, other });
+        Check("invoice target: a client with no projects has none", ClientTools.InvoiceTarget(new Client { Id = "nobody" }) == null);
+        State.Data.Sessions.Add(S("pa", 1, 100, true, 5)); State.Data.Sessions.Add(S("pb", 3, 100, true, 9)); State.Data.Sessions.Add(S("po", 50, 1000, true, 1));
+        Check("invoice target: the project with the most unbilled amount", ClientTools.InvoiceTarget(cl)?.Id == "pb", ClientTools.InvoiceTarget(cl)?.Id);
+        State.Data.Sessions.Last(x => x.ProjectId == "po").InvoiceId = "i";
+        State.Data.Sessions.First(x => x.ProjectId == "pb").InvoiceId = "i";
+        Check("invoice target: billed time doesn't count", ClientTools.InvoiceTarget(cl)?.Id == "pa");
+        State.Data.Sessions.First(x => x.ProjectId == "pa").InvoiceId = "i";
+        State.Data.Sessions.Add(S("pc", 0.5, 100, true, 0)); State.Data.Sessions.Last().InvoiceId = "i";
+        Check("invoice target: nothing unbilled means the most recently tracked", ClientTools.InvoiceTarget(cl)?.Id == "pc", ClientTools.InvoiceTarget(cl)?.Id);
+        State.Data.Sessions.Clear();
+        Check("invoice target: no time at all still picks a project", ClientTools.InvoiceTarget(cl) != null);
+
+        // archiving a client keeps its projects
+        ClientTools.SetArchived(cl, true);
+        Check("client archive: the client is archived and its projects are untouched", cl.Archived && State.Data.Projects.Count == 4 && State.Data.Projects.All(x => !x.Archived) && State.Data.Clients.Contains(cl) && pa.ClientId == "c1");
+        ClientTools.SetArchived(cl, false);
+        Check("client restore: brings the client back", !cl.Archived);
+    }
+
 
     // ---------- phase 12: Square invoices ----------
     static void SquareTests()

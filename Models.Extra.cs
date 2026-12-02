@@ -18,6 +18,16 @@ public class Client
     public override string ToString() => Name;
 }
 
+/// <summary>A dated checkpoint inside a project. Lives in Project.Milestones so sync and trash carry it for free.</summary>
+public class Milestone
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Title { get; set; } = "";
+    public DateTime? DueDate { get; set; }                // local calendar date
+    public bool Done { get; set; }
+    public DateTime? DoneUtc { get; set; }
+}
+
 public class Expense
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");

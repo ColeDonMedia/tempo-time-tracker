@@ -47,6 +47,23 @@ public static class DemoData
             InvoiceService.ApplyTotals(inv);
             d.Invoices.Add(inv);
         }
+        // deadlines and milestones (relative to today, so the screenshots always show a mix of overdue, soon and later)
+        d.Projects[0].DueDate = today.AddDays(2); d.Projects[0].Notes = "Logo, palette and type system. Two rounds of revisions included.";
+        d.Projects[0].Milestones.AddRange(new[]
+        {
+            new Milestone { Title = "Moodboard approved", DueDate = today.AddDays(-5), Done = true, DoneUtc = DateTime.UtcNow.AddDays(-5) },
+            new Milestone { Title = "Logo concepts", DueDate = today.AddDays(-1) },
+            new Milestone { Title = "Final guidelines", DueDate = today.AddDays(2) },
+        });
+        d.Projects[1].DueDate = today.AddDays(24);
+        d.Projects[1].Milestones.AddRange(new[]
+        {
+            new Milestone { Title = "Wireframes", DueDate = today.AddDays(-9), Done = true, DoneUtc = DateTime.UtcNow.AddDays(-9) },
+            new Milestone { Title = "Homepage design", DueDate = today.AddDays(6) },
+            new Milestone { Title = "Launch", DueDate = today.AddDays(24) },
+        });
+        d.Projects[2].DueDate = today.AddDays(12);
+        d.Projects[3].Milestones.Add(new Milestone { Title = "Investor feedback", DueDate = today.AddDays(1) });
         d.Expenses.Add(new Expense { ProjectId = "p1", Date = today.AddDays(-4), Description = "Stock photo licence", Amount = 49m });
         d.Expenses.Add(new Expense { ProjectId = "p4", Date = today.AddDays(-2), Description = "Printing: proof set", Amount = 86.50m });
         // today: one overlap and a gap, so the Day view has something to show

@@ -22,6 +22,9 @@ public class Project
     public bool AlertedOver { get; set; }
     public string AlertPeriodKey { get; set; } = "";
     public decimal CostRate { get; set; }                  // what an hour costs you (0 = use the default cost rate)
+    public DateTime? DueDate { get; set; }                 // local calendar date (never converted to UTC)
+    public string Notes { get; set; } = "";
+    public List<Milestone> Milestones { get; set; } = new();   // nested on purpose: folder sync carries them with the project
 
     public override string ToString() => Label;
     [JsonIgnore] public string Label => string.IsNullOrWhiteSpace(Client) ? Name : $"{Name}  ·  {Client}";}

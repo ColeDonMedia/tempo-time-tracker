@@ -93,6 +93,15 @@ public static class UiTest
             Loc.Set("en"); State.Data.Settings.Language = "en"; win.RefreshLanguage();
             EntriesPage.SetTab("Entries"); InvoicesPage.SetTab("Invoices");
 
+            // deadlines: the Overview lists projects that are due, and a project card shows its milestone progress
+            win.Navigate("Overview"); await Task.Delay(120);
+            var ovText = AllText((FrameworkElement)win.Content);
+            var dueP = Schedule.DueSoon(State.Data.Projects, State.TodayLocal, 5).FirstOrDefault();
+            Check("overview: Due soon card lists the soonest project", dueP != null && ovText.Contains("Due soon") && ovText.Contains(dueP.Name), ovText.Length > 0 ? "" : "no text");
+            win.Navigate("Projects"); await Task.Delay(120);
+            var prText = AllText((FrameworkElement)win.Content);
+            Check("projects: cards show milestone progress and the due pill", System.Text.RegularExpressions.Regex.IsMatch(prText, @"\d of \d milestones") && System.Text.RegularExpressions.Regex.IsMatch(prText, @"Due (today|tomorrow|in \d+ days)|Overdue by"));
+
             // dialogs, rendered to files instead of shown
             Dialogs.CaptureDir = System.IO.Path.GetDirectoryName(path);
             void Dlg(string name, Action open) { try { Dialogs.CaptureTag = "uitest-" + name; open(); Check($"dialog {name}: opens", true); } catch (Exception ex) { Check($"dialog {name}: opens", false, ex.Message); } }
