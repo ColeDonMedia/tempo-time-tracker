@@ -104,16 +104,23 @@ public partial class MainWindow : Window
 
     DateTime lastUpdateCheck = DateTime.MinValue;
 
-    /// <summary>Only when the user turned it on in Settings: at most once a day, ask GitHub for a newer release.</summary>
+    /// <summary>Only when the user turned it on in Settings: every 4 hours, ask for a newer release. With auto-install on, download + verify it and apply it at a quiet moment.</summary>
     public async void CheckForUpdate()
     {
-        if (!State.Data.Settings.CheckUpdates || (DateTime.UtcNow - lastUpdateCheck).TotalHours < 24) return;
+        if (!State.Data.Settings.CheckUpdates || (DateTime.UtcNow - lastUpdateCheck).TotalHours < 4) return;
         lastUpdateCheck = DateTime.UtcNow;
         if (await UpdateService.CheckAsync() is not { } rel) return;
-        if (UpdateService.IsInstalled && rel.Assets.InstallerUrl != null)
-            ShowToastAction(Loc.F("Tempo {0} is available.", rel.Tag.TrimStart('v')), Loc.T("Install update"), () => InstallUpdate(rel.Assets, rel.Url));
-        else
-            ShowToastAction(Loc.F("Tempo {0} is available.", rel.Tag.TrimStart('v')), Loc.T("View release"), () => OpenRelease(rel.Url));
+        var ver = rel.Tag.TrimStart('v');
+        if (UpdateService.Pending?.Tag == rel.Tag) return;   // already downloaded and waiting for a quiet moment
+        bool installed = UpdateService.IsInstalled;
+        bool canSelfUpdate = installed ? rel.Assets.InstallerUrl != null : rel.Assets.ExeUrl != null;
+        if (!canSelfUpdate) { ShowToastAction(Loc.F("Tempo {0} is available.", ver), Loc.T("View release"), () => OpenRelease(rel.Url)); return; }
+        if (!State.Data.Settings.AutoInstallUpdates)
+        {
+            ShowToastAction(Loc.F("Tempo {0} is available.", ver), Loc.T("Install update"), () => InstallUpdate(rel.Tag, rel.Assets, rel.Url, auto: false));
+            return;
+        }
+        InstallUpdate(rel.Tag, rel.Assets, rel.Url, auto: true);
     }
 
     static void OpenRelease(string url)
@@ -122,21 +129,40 @@ public partial class MainWindow : Window
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
     }
 
-    /// <summary>Only on the user's click: download, verify the checksum, then run the installer (which closes and updates Tempo).</summary>
-    async void InstallUpdate(ReleaseAssets assets, string releaseUrl)
+    /// <summary>Downloads and verifies the update. On the user's click it is applied at once; automatically, once it is a quiet moment (see OnTick / app exit).</summary>
+    async void InstallUpdate(string tag, ReleaseAssets assets, string releaseUrl, bool auto)
     {
-        ShowToast("Downloading the update…");
-        var file = await UpdateService.DownloadInstallerAsync(assets);
-        if (file == null) { ShowToast("The update couldn't be downloaded or didn't pass its checksum. Opening the release page instead.", true); OpenRelease(releaseUrl); return; }
+        bool portable = !UpdateService.IsInstalled;
+        if (!auto) ShowToast("Downloading the update…");
+        string? file = portable
+            ? (Environment.ProcessPath is string exe ? await UpdateService.DownloadPortableAsync(assets, exe) : null)
+            : await UpdateService.DownloadInstallerAsync(assets);
+        if (file == null)
+        {
+            ShowToast(auto ? "Couldn't update automatically. Opening the release page instead." : "The update couldn't be downloaded or didn't pass its checksum. Opening the release page instead.", true);
+            OpenRelease(releaseUrl); return;
+        }
+        UpdateService.Pending = new UpdateService.PendingUpdate(tag, file, portable, releaseUrl);
+        if (auto) TryApplyPending(); else ApplyPending();
+    }
+
+    /// <summary>Called from OnTick: apply a waiting update once nothing would be interrupted.</summary>
+    void TryApplyPending()
+    {
+        if (UpdateService.Pending == null) return;
+        bool dialogOpen = Application.Current.Windows.OfType<Window>().Any(w => w != this && w is not MiniWindow && w.IsVisible);
+        if (UpdateService.ShouldAutoInstall(State.Data.Settings, State.Running, dialogOpen, Idle.IdleFor.TotalMinutes)) { ShowToast("Updating Tempo…"); ApplyPending(); }
+    }
+
+    void ApplyPending()
+    {
+        if (UpdateService.Pending is not { } p) return;
+        UpdateService.Pending = null;
         State.Save();
         BackupService.RunNow();
         SyncService.Run();
-        try
-        {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file) { UseShellExecute = true, Arguments = "/SILENT /CLOSEAPPLICATIONS /RESTARTAPP=1" });
-            tray!.Quit();
-        }
-        catch { ShowToast("The installer didn't start. Opening the release page instead.", true); OpenRelease(releaseUrl); }
+        if (UpdateService.Apply(p, restart: true)) tray!.Quit();
+        else { ShowToast("The update couldn't be applied. Opening the release page instead.", true); OpenRelease(p.ReleaseUrl); }
     }
 
     HotkeyService? hotkey;
@@ -341,7 +367,8 @@ public partial class MainWindow : Window
         tray?.Update();
         CheckIdle();
         if ((DateTime.UtcNow - lastRecurringCheck).TotalMinutes >= 60) RunRecurring();
-        if (State.Data.Settings.CheckUpdates && (DateTime.UtcNow - lastUpdateCheck).TotalHours >= 24) CheckForUpdate();
+        if (State.Data.Settings.CheckUpdates && (DateTime.UtcNow - lastUpdateCheck).TotalHours >= 4) CheckForUpdate();
+        TryApplyPending();
         if ((DateTime.UtcNow - lastBackupCheck).TotalHours >= 6) { lastBackupCheck = DateTime.UtcNow; BackupService.RunIfDue(); }
         if (DateTime.UtcNow.Second % 15 == 0) CheckReminders();
         if (FocusMode.Tick() is string focusMsg) Notify(focusMsg);

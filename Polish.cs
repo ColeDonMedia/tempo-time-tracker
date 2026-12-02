@@ -92,4 +92,4 @@ public static class Problem
     }
 }
 
-public sealed record ReleaseAssets(string? InstallerUrl, string? InstallerName, string? SumsUrl);
+public sealed record ReleaseAssets(string? InstallerUrl, string? InstallerName, string? SumsUrl, string? ExeUrl = null);

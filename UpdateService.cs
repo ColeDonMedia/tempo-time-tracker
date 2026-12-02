@@ -35,10 +35,11 @@ static class Authenticode
     }
 }
 
-/// <summary>Opt-in check for a newer release on GitHub. It never downloads or runs anything: it only offers to open the release page.</summary>
+/// <summary>Opt-in check for a newer release on GitHub. Downloads are limited to this repo's release files and verified (SHA-256, plus signature when signed) before anything is applied.</summary>
 public static class UpdateService
 {
     public const string Repo = "ColeDonMedia/tempo-time-tracker";
+    public const string ExeAssetName = "Tempo.exe";
     const string Api = "https://api.github.com/repos/" + Repo + "/releases/latest";
 
     /// <summary>True when <paramref name="tag"/> (e.g. "v2.7.0") is a plain release version above <paramref name="current"/>.</summary>
@@ -71,7 +72,7 @@ public static class UpdateService
     /// <summary>The installer and checksum files attached to a release (only this repo's download URLs).</summary>
     public static ReleaseAssets ParseAssets(string json)
     {
-        string? inst = null, name = null, sums = null;
+        string? inst = null, name = null, sums = null, exe = null;
         try
         {
             using var doc = JsonDocument.Parse(json);
@@ -82,10 +83,11 @@ public static class UpdateService
                 if (!IsTrustedDownload(u)) continue;
                 if (n.StartsWith("Tempo-Setup-", StringComparison.OrdinalIgnoreCase) && n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) { inst = u; name = n; }
                 else if (n.Equals("SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase)) sums = u;
+                else if (n.Equals(ExeAssetName, StringComparison.OrdinalIgnoreCase)) exe = u;
             }
         }
         catch { }
-        return new(inst, name, sums);
+        return new(inst, name, sums, exe);
     }
 
     /// <summary>The SHA-256 for <paramref name="fileName"/> in a SHA256SUMS.txt, or null.</summary>
@@ -136,20 +138,34 @@ public static class UpdateService
     /// </summary>
     public static async Task<string?> DownloadInstallerAsync(ReleaseAssets a)
     {
-        if (a.InstallerUrl is not string iu || a.SumsUrl is not string su || a.InstallerName is not string name) return null;
-        if (!IsTrustedDownload(iu) || !IsTrustedDownload(su)) return null;
+        if (a.InstallerUrl is not string iu || a.InstallerName is not string name) return null;
+        var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "TempoUpdate");
+        System.IO.Directory.CreateDirectory(dir);
+        return await DownloadVerifiedAsync(iu, a.SumsUrl, name, System.IO.Path.Combine(dir, System.IO.Path.GetFileName(name)));
+    }
+
+    /// <summary>
+    /// Portable copy: downloads Tempo.exe next to the running exe as "Tempo.exe.new", verified against SHA256SUMS.txt (and the
+    /// signature when this copy is signed). Returns the .new path, or null (nothing is left behind on failure).
+    /// </summary>
+    public static async Task<string?> DownloadPortableAsync(ReleaseAssets a, string exePath)
+    {
+        if (a.ExeUrl is not string eu) return null;
+        return await DownloadVerifiedAsync(eu, a.SumsUrl, ExeAssetName, PortablePaths(exePath).New);
+    }
+
+    static async Task<string?> DownloadVerifiedAsync(string url, string? sumsUrl, string sumsName, string path)
+    {
+        if (sumsUrl is not string su || !IsTrustedDownload(url) || !IsTrustedDownload(su)) return null;
         try
         {
             using var http = Client(1_000_000);
-            var expected = ExpectedHash(await http.GetStringAsync(su), name);
+            var expected = ExpectedHash(await http.GetStringAsync(su), sumsName);
             if (expected == null) return null;
-            var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "TempoUpdate");
-            System.IO.Directory.CreateDirectory(dir);
-            var path = System.IO.Path.Combine(dir, System.IO.Path.GetFileName(name));
             // stream to disk (no 200 MB buffer), hashing as we go, with the file locked against other writers
             using (var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256))
             {
-                using (var resp = await http.GetAsync(iu, HttpCompletionOption.ResponseHeadersRead))
+                using (var resp = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead))
                 {
                     resp.EnsureSuccessStatusCode();
                     if (resp.Content.Headers.ContentLength is > MaxInstallerBytes) return null;
@@ -158,7 +174,7 @@ public static class UpdateService
                     var buf = new byte[81920]; long total = 0; int n;
                     while ((n = await src.ReadAsync(buf)) > 0)
                     {
-                        total += n; if (total > MaxInstallerBytes) return null;
+                        total += n; if (total > MaxInstallerBytes) { dst.Close(); TryDelete(path); return null; }
                         hash.AppendData(buf, 0, n); await dst.WriteAsync(buf.AsMemory(0, n));
                     }
                 }
@@ -167,8 +183,69 @@ public static class UpdateService
             if (!SignatureMatchesRunningApp(path)) { TryDelete(path); return null; }
             return path;
         }
-        catch { return null; }
+        catch { TryDelete(path); return null; }
     }
+
+    // ---------------- when to install ----------------
+
+    /// <summary>
+    /// May a verified update be applied right now without getting in the user's way? Needs the setting on and no running timer.
+    /// A paused timer does not block: its elapsed time is kept in the data file and is still there after the restart.
+    /// Also needs no dialog open, and either 5+ minutes without keyboard/mouse or the app already quitting (applied on exit).
+    /// </summary>
+    public static bool ShouldAutoInstall(AppSettings s, bool timerRunning, bool dialogOpen, double idleMinutes, bool quitting = false) =>
+        s.CheckUpdates && s.AutoInstallUpdates && !timerRunning && !dialogOpen && (quitting || idleMinutes >= 5);
+
+    /// <summary>A verified update waiting for a quiet moment (downloaded in this run).</summary>
+    public sealed record PendingUpdate(string Tag, string File, bool Portable, string ReleaseUrl);
+    public static PendingUpdate? Pending { get; set; }
+
+    // ---------------- portable exe swap ----------------
+
+    /// <summary>The only two extra files a portable update ever touches: "&lt;exe&gt;.new" and "&lt;exe&gt;.old".</summary>
+    public static (string New, string Old) PortablePaths(string exePath) => (exePath + ".new", exePath + ".old");
+
+    /// <summary>
+    /// Replaces the exe with the downloaded ".new" file. Windows allows renaming a running exe, so: exe -> ".old", ".new" -> exe.
+    /// Rolls back if the second step fails. Refuses any file that isn't exactly "&lt;exe&gt;.new".
+    /// </summary>
+    public static bool SwapPortable(string exePath, string newPath)
+    {
+        var (n, o) = PortablePaths(exePath);
+        if (!string.Equals(newPath, n, StringComparison.OrdinalIgnoreCase) || !System.IO.File.Exists(n) || !System.IO.File.Exists(exePath)) return false;
+        try
+        {
+            if (System.IO.File.Exists(o)) System.IO.File.Delete(o);
+            System.IO.File.Move(exePath, o);
+            try { System.IO.File.Move(n, exePath); }
+            catch { try { System.IO.File.Move(o, exePath); } catch { } return false; }
+            return true;
+        }
+        catch { return false; }
+    }
+
+    /// <summary>
+    /// Applies a verified update. Installed: runs the installer silently. Portable: swaps the exe files. With <paramref name="restart"/>
+    /// the new version is started afterwards; otherwise (quitting) it only takes effect at the next launch. False if it couldn't be applied.
+    /// </summary>
+    public static bool Apply(PendingUpdate p, bool restart)
+    {
+        try
+        {
+            if (!p.Portable)
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(p.File) { UseShellExecute = true, Arguments = "/SILENT /CLOSEAPPLICATIONS" + (restart ? " /RESTARTAPP=1" : "") });
+                return true;
+            }
+            if (Environment.ProcessPath is not string exe || !SwapPortable(exe, p.File)) return false;
+            if (restart) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false, Arguments = "--after-update", WorkingDirectory = System.IO.Path.GetDirectoryName(exe) ?? "" });
+            return true;
+        }
+        catch { return false; }
+    }
+
+    /// <summary>At startup: removes the "&lt;exe&gt;.old" a previous portable update left behind (best effort).</summary>
+    public static void CleanupOld(string exePath) => TryDelete(PortablePaths(exePath).Old);
 
     const long MaxInstallerBytes = 200_000_000;
     static void TryDelete(string p) { try { System.IO.File.Delete(p); } catch { } }

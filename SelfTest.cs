@@ -1060,6 +1060,45 @@ public static class SelfTest
             && !UpdateService.IsTrustedUrl("https://github.com.evil.example/ColeDonMedia/tempo-time-tracker/releases/x")
             && !UpdateService.IsTrustedUrl("https://github.com/someone-else/tempo-time-tracker/releases/x")
             && !UpdateService.IsTrustedUrl("file:///C:/Windows/System32/calc.exe"));
+
+        // ---- auto-update (run-number versions, portable exe, auto-install gate, single instance) ----
+        Check("update: run-number versions order correctly", UpdateService.IsNewer("2.9.1", "v2.9.57") && UpdateService.IsNewer("2.9.57", "v2.10.0") && UpdateService.IsNewer("2.9.999", "v2.10.0") && !UpdateService.IsNewer("2.10.0", "v2.9.999") && !UpdateService.IsNewer("2.9.57", "v2.9.57"));
+        var rel2 = "{\"tag_name\":\"v2.9.57\",\"assets\":[" +
+                   "{\"name\":\"Tempo.exe\",\"browser_download_url\":\"https://github.com/ColeDonMedia/tempo-time-tracker/releases/download/v2.9.57/Tempo.exe\"}," +
+                   "{\"name\":\"Tempo-Setup-2.9.57.exe\",\"browser_download_url\":\"https://github.com/ColeDonMedia/tempo-time-tracker/releases/download/v2.9.57/Tempo-Setup-2.9.57.exe\"}," +
+                   "{\"name\":\"SHA256SUMS.txt\",\"browser_download_url\":\"https://github.com/ColeDonMedia/tempo-time-tracker/releases/download/v2.9.57/SHA256SUMS.txt\"}]}";
+        var a2 = UpdateService.ParseAssets(rel2);
+        Check("update: picks the portable Tempo.exe as well as the installer", a2.ExeUrl!.EndsWith("/v2.9.57/Tempo.exe") && a2.InstallerName == "Tempo-Setup-2.9.57.exe" && a2.SumsUrl != null);
+        Check("update: a Tempo.exe from an untrusted URL is ignored", UpdateService.ParseAssets(rel2.Replace("https://github.com/ColeDonMedia/tempo-time-tracker/releases/download/v2.9.57/Tempo.exe", "https://evil.example/Tempo.exe")).ExeUrl == null);
+        Check("update: a Tempo.exe from another repo is ignored", UpdateService.ParseAssets(rel2.Replace("ColeDonMedia/tempo-time-tracker/releases/download/v2.9.57/Tempo.exe", "someone/else/releases/download/v1/Tempo.exe")).ExeUrl == null);
+
+        var au = new AppSettings { CheckUpdates = true, AutoInstallUpdates = true };
+        Check("auto-install: allowed when idle, no timer, no dialog", UpdateService.ShouldAutoInstall(au, false, false, 5));
+        Check("auto-install: blocked while a timer is running", !UpdateService.ShouldAutoInstall(au, true, false, 60) && !UpdateService.ShouldAutoInstall(au, true, false, 0, quitting: true));
+        Check("auto-install: blocked while a dialog is open", !UpdateService.ShouldAutoInstall(au, false, true, 60));
+        Check("auto-install: blocked while the user is active (under 5 min idle)", !UpdateService.ShouldAutoInstall(au, false, false, 4.9));
+        Check("auto-install: quitting skips the idle wait", UpdateService.ShouldAutoInstall(au, false, false, 0, quitting: true));
+        Check("auto-install: off when the setting is off", !UpdateService.ShouldAutoInstall(new AppSettings { CheckUpdates = true, AutoInstallUpdates = false }, false, false, 60) && !UpdateService.ShouldAutoInstall(new AppSettings { CheckUpdates = false, AutoInstallUpdates = true }, false, false, 60));
+        Check("auto-install: on by default", new AppSettings().AutoInstallUpdates);
+
+        var ud = System.IO.Path.Combine(OutDir, "upd-" + Guid.NewGuid().ToString("N")); System.IO.Directory.CreateDirectory(ud);
+        var fakeExe = System.IO.Path.Combine(ud, "Tempo.exe");
+        var (pNew, pOld) = UpdateService.PortablePaths(fakeExe);
+        Check("portable update: paths sit next to the exe", pNew == fakeExe + ".new" && pOld == fakeExe + ".old");
+        System.IO.File.WriteAllText(fakeExe, "old build"); System.IO.File.WriteAllText(pNew, "new build"); System.IO.File.WriteAllText(pOld, "stale");
+        Check("portable update: swap succeeds", UpdateService.SwapPortable(fakeExe, pNew));
+        Check("portable update: new build is in place, old one kept as .old, .new is gone",
+            System.IO.File.ReadAllText(fakeExe) == "new build" && System.IO.File.ReadAllText(pOld) == "old build" && !System.IO.File.Exists(pNew));
+        UpdateService.CleanupOld(fakeExe);
+        Check("portable update: leftover .old is cleaned up at startup", !System.IO.File.Exists(pOld) && System.IO.File.Exists(fakeExe));
+        Check("portable update: swap refuses without a .new file", !UpdateService.SwapPortable(fakeExe, pNew) && System.IO.File.ReadAllText(fakeExe) == "new build");
+        var other = System.IO.Path.Combine(ud, "other.bin"); System.IO.File.WriteAllText(other, "x");
+        Check("portable update: swap only ever uses the three expected names", !UpdateService.SwapPortable(fakeExe, other) && System.IO.File.Exists(other) && System.IO.File.ReadAllText(fakeExe) == "new build");
+        try { System.IO.Directory.Delete(ud, true); } catch { }
+
+        Check("single instance: mutex name is stable and case-insensitive", App.MutexName(@"C:\Data\Tempo") == App.MutexName(@"c:\data\TEMPO") && App.MutexName(@"C:\Data\Tempo") == App.MutexName(@"C:\Data\Tempo"));
+        Check("single instance: different folders get different names", App.MutexName(@"C:\A") != App.MutexName(@"C:\B"));
+        Check("single instance: name is Tempo- plus 64 hex characters", App.MutexName(@"C:\A").StartsWith("Tempo-") && App.MutexName(@"C:\A").Length == 70 && App.MutexName(@"C:\A")[6..].All(Uri.IsHexDigit));
     }
 
     // ---------- phase 5: calendar import ----------

@@ -101,6 +101,7 @@ public class AppSettings
     public string BackupFolder { get; set; } = "";
     public int BackupKeep { get; set; } = 14;
     public bool CheckUpdates { get; set; }
+    public bool AutoInstallUpdates { get; set; } = true;   // with CheckUpdates on: install a verified update when it won't interrupt
     public double DailyGoalHours { get; set; }              // 0 = no daily goal
     public int FocusMinutes { get; set; } = 25;
     public int BreakMinutes { get; set; } = 5;

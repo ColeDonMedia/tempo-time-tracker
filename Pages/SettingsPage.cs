@@ -349,10 +349,13 @@ public class SettingsPage : PageBase
         var ver = typeof(SettingsPage).Assembly.GetName().Version?.ToString(3) ?? "";
         ab.Children.Add(Section("About", Loc.F("Tempo {0}. A free, open-source studio time tracker for Windows 11.", ver)));
         ab.Children.Add(Ui.Text("Everything, including the invoice PDF writer, is built in. Tempo has no third-party code and makes no network requests unless you turn on update checks.", 12, "FaintBrush", wrap: true).WithMargin(0, 0, 0, 12));
-        var upd = Ui.Check("Check GitHub for new versions once a day", s.CheckUpdates);
-        upd.Click += (_, _) => { s.CheckUpdates = upd.IsChecked == true; State.Save(); if (s.CheckUpdates) MainWindow.Instance.CheckForUpdate(); };
+        var upd = Ui.Check("Check GitHub for new versions every few hours", s.CheckUpdates);
+        var auto = Ui.Check("Install updates automatically", s.AutoInstallUpdates); auto.Margin = new Thickness(26, 6, 0, 0); auto.IsEnabled = s.CheckUpdates;
+        auto.Click += (_, _) => { s.AutoInstallUpdates = auto.IsChecked == true; State.Save(); };
+        upd.Click += (_, _) => { s.CheckUpdates = upd.IsChecked == true; auto.IsEnabled = s.CheckUpdates; State.Save(); if (s.CheckUpdates) MainWindow.Instance.CheckForUpdate(); };
         ab.Children.Add(upd);
-        ab.Children.Add(Ui.Text("Only the version number is fetched. Updates are downloaded only when you click Install, and are checked against the release's checksum first.", 12, "FaintBrush", wrap: true).WithMargin(26, 2, 0, 12));
+        ab.Children.Add(auto);
+        ab.Children.Add(Ui.Text("Updates come from this project's GitHub releases and are checked against the release checksum (and the signature, when your copy is signed). They install on their own while no timer is running and you are away from the keyboard.", 12, "FaintBrush", wrap: true).WithMargin(26, 2, 0, 12));
         ab.Children.Add(Ui.Btn("Report a problem…", App.ReportProblem, "GlassButton", Icons.Bell).HorizontalLeft());
         root.Children.Add(Block(ab));
 

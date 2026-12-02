@@ -30,20 +30,24 @@ jobs:
         shell: pwsh
         run: ./scripts/test.ps1
 
-      - name: Build (Release, warnings as errors)
-        run: dotnet build Tempo.csproj -c Release -warnaserror
-
-      - name: Publish single-file exe
-        run: >
-          dotnet publish Tempo.csproj -c Release -r win-x64 --self-contained false
-          -p:PublishSingleFile=true -o publish
-
+      # Version: a v* tag uses the csproj version as before. A push to main gets <Major>.<Minor>.<run_number> from the
+      # csproj's Major.Minor, so every merge is a new, higher release without committing anything back to the repo.
       - name: Version
         id: ver
         shell: pwsh
         run: |
           $v = ([xml](Get-Content Tempo.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          $parts = $v.Split('.')
+          if ($env:GITHUB_REF -eq 'refs/heads/main' -and $env:GITHUB_EVENT_NAME -eq 'push') { $v = "$($parts[0]).$($parts[1]).${{ github.run_number }}" }
           "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Build (Release, warnings as errors)
+        run: dotnet build Tempo.csproj -c Release -warnaserror -p:Version=${{ steps.ver.outputs.version }}
+
+      - name: Publish single-file exe
+        run: >
+          dotnet publish Tempo.csproj -c Release -r win-x64 --self-contained false
+          -p:PublishSingleFile=true -p:Version=${{ steps.ver.outputs.version }} -o publish
 
       # The certificate is decoded and deleted inside each signing step, so it is never on disk
       # while other tools (dotnet, choco, Inno Setup) run.
@@ -86,11 +90,29 @@ jobs:
             dist/*.exe
             dist/SHA256SUMS.txt
 
-      # Push a tag like v2.6.0 to create a GitHub Release with the exe and installer attached.
-      - name: Release
+      # A v* tag (e.g. v2.6.0) creates a GitHub Release with the exe and installer attached.
+      - name: Release (tag)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
+          files: |
+            publish/Tempo.exe
+            dist/*.exe
+            dist/SHA256SUMS.txt
+          generate_release_notes: true
+
+      # Every push to main (not pull requests, and only in the project's own repository) publishes a release so installed
+      # copies can update themselves. Runs only after the tests above passed.
+      - name: Release (push to main)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'ColeDonMedia/tempo-time-tracker'
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        with:
+          tag_name: v${{ steps.ver.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: Tempo ${{ steps.ver.outputs.version }}
+          prerelease: false
+          draft: false
+          make_latest: true
           files: |
             publish/Tempo.exe
             dist/*.exe

@@ -9,19 +9,48 @@ public partial class App : Application
     public static bool IsDark { get; private set; } = true;
     public static string[] Args = Array.Empty<string>();
 
+    /// <summary>Stable per-data-folder mutex name (string.GetHashCode is randomised per process, so it can't be used).</summary>
+    public static string MutexName(string dir) =>
+        "Tempo-" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(System.IO.Path.GetFullPath(dir).ToLowerInvariant())));
+
+    /// <summary>Apply a verified update that was waiting for a quiet moment, now that the app is closing (no restart).</summary>
+    protected override void OnExit(ExitEventArgs e)
+    {
+        try
+        {
+            if (UpdateService.Pending is { } p && UpdateService.ShouldAutoInstall(State.Data.Settings, State.Running, false, 0, quitting: true))
+            {
+                UpdateService.Pending = null;
+                State.Save();
+                UpdateService.Apply(p, restart: false);
+            }
+        }
+        catch { }
+        base.OnExit(e);
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
         Args = e.Args;
 
         // One window at a time: two instances would overwrite each other's data file.
-        _single = new Mutex(true, "Tempo.Studio.SingleInstance." + State.Dir.GetHashCode(), out bool first);
+        // After an update the old process is still shutting down: wait for it to let go of the mutex.
+        bool first;
+        if (Args.Contains("--after-update"))
+        {
+            _single = new Mutex(false, MutexName(State.Dir));
+            try { first = _single.WaitOne(15000); } catch (AbandonedMutexException) { first = true; }
+        }
+        else _single = new Mutex(true, MutexName(State.Dir), out first);
         if (!first)
         {
             MessageBox.Show("Tempo is already running.", "Tempo", MessageBoxButton.OK, MessageBoxImage.Information);
             Shutdown();
             return;
         }
+
+        if (Environment.ProcessPath is string self) UpdateService.CleanupOld(self);   // leftover from a portable update
 
         DispatcherUnhandledException += (_, ex) =>
         {
