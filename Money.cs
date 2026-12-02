@@ -70,9 +70,12 @@ public static class InvoiceEmail
         string subject;
         if (reminder)
         {
-            var days = Math.Max(0, (int)(State.ToLocal(nowUtc).Date - State.ToLocal(inv.DueUtc).Date).TotalDays);
+            var days = (int)(State.ToLocal(nowUtc).Date - State.ToLocal(inv.DueUtc).Date).TotalDays;   // negative = still ahead of the due date
             subject = F("Reminder: invoice {0} from {1}", inv.Number, from);
-            sb.AppendLine(F("This is a friendly reminder that invoice {0} was due on {1} and is now {2} days overdue.", inv.Number, due, days));
+            if (days < -1) sb.AppendLine(F("This is a friendly reminder that invoice {0} is due on {1}, in {2} days.", inv.Number, due, -days));
+            else if (days == -1) sb.AppendLine(F("This is a friendly reminder that invoice {0} is due tomorrow, on {1}.", inv.Number, due));
+            else if (days == 0) sb.AppendLine(F("This is a friendly reminder that invoice {0} is due today ({1}).", inv.Number, due));
+            else sb.AppendLine(F("This is a friendly reminder that invoice {0} was due on {1} and is now {2} days overdue.", inv.Number, due, days));
             sb.AppendLine(F("The balance due is {0}.", balance));
         }
         else

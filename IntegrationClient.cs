@@ -316,7 +316,7 @@ public static class IntegrationClient
                 return (Loc.F("Square worked out {0} instead of {1}. Nothing was sent.", Fmt.Money(StripeSync.FromMinor(order.TotalMinor, inv.Currency), inv.Currency), Fmt.Money(inv.GrandTotal, inv.Currency)), 0, "");
 
             var due = SquareSync.DueDate(inv, State.TodayLocal);
-            var (ib, ie, _) = await Sq(http, HttpMethod.Post, "/v2/invoices", token, SquareSync.InvoiceBody(inv, loc.Id, order.Id, customer, SquareSync.InvoiceKey(inv, fp, due), State.TodayLocal));
+            var (ib, ie, _) = await Sq(http, HttpMethod.Post, "/v2/invoices", token, SquareSync.InvoiceBody(inv, loc.Id, order.Id, customer, SquareSync.InvoiceKey(inv, fp, due), State.TodayLocal, State.Data.Settings));
             if (ib == null) return (ie, 0, "");
             if (SquareSync.ParseInvoice(ib) is not { } created || !SquareSync.IsSafeId(created.Id) || !SquareSync.Belongs(inv, created, loc.Id)) return (Unreadable, 0, "");
             Link(inv, created, fp, sandbox);

@@ -28,6 +28,7 @@ public static class RecurringService
             RecurringId = r.Id
         };
         InvoiceService.ApplyTotals(inv);
+        inv.PayLink = Venmo.DefaultPayLink(s, inv);
         d.Invoices.Add(inv);
         d.InvoiceCounter = Math.Max(d.InvoiceCounter, 1) + 1;
         d.InvoiceNumber = State.NextInvoiceNumber();

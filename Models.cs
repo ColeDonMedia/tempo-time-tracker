@@ -117,6 +117,13 @@ public class AppSettings
     public List<CalendarFeed> CalendarFeeds { get; set; } = new();
     public bool SquareSandbox { get; set; }                  // the Square token is for Square's test account
     public bool AllowAiChanges { get; set; }                 // AI assistants (MCP) may add and change data; off until the user ticks it
+    public bool PaymentReminders { get; set; }               // automatic payment reminders (a nudge in Tempo; the email is composed on click). Off until turned on
+    public int ReminderDaysBefore { get; set; } = 3;         // nudge this many days before the due date (0 = none)
+    public bool ReminderOnDueDate { get; set; } = true;      // nudge on the due date
+    public int ReminderEveryDaysOverdue { get; set; } = 7;   // then every N days while overdue (0 = none)
+    public int ReminderMax { get; set; } = 5;                // at most this many reminders per invoice (sent ones count)
+    public string VenmoUsername { get; set; } = "";          // without the @ ("" = Venmo off)
+    public bool DefaultPayLinkVenmo { get; set; }            // new USD invoices get a Venmo link for their total instead of DefaultPayLink
 }
 
 public class TaxLine
@@ -189,6 +196,8 @@ public class Invoice
     public string ClientTaxId { get; set; } = "";
     public DateTime? LastReminderUtc { get; set; }
     public int RemindersSent { get; set; }
+    /// <summary>When Tempo last nudged you about this invoice (a notification). Separate from LastReminderUtc, which means an email was composed.</summary>
+    public DateTime? LastReminderPromptUtc { get; set; }
     /// <summary>The matching invoice in the user's Square account ("" = not sent with Square).</summary>
     public string SquareInvoiceId { get; set; } = "";
     public int SquareVersion { get; set; }

@@ -77,6 +77,7 @@ public static class DemoData
         foreach (var s in d.Sessions.Where(x => x.Task == "Client call")) s.Billable = false;
         d.Invoices[1].Payments.Add(new Payment { DateUtc = DateTime.UtcNow.AddDays(-10), Amount = 300m, Note = "Deposit" });
         d.Invoices[1].PayLink = "https://pay.example.com/invoice/INV-2026-002";
+        d.Settings.VenmoUsername = "tempo-studio";   // shows the Use Venmo button and the Venmo fields in Settings
         d.Invoices.Add(new Invoice
         {
             Kind = "Quote", Number = "QUO-2026-001", ProjectId = "p4", ProjectName = "Pitch deck", ClientName = "Orbit Labs", Status = "Sent", IssuedUtc = DateTime.UtcNow.AddDays(-3), DueUtc = DateTime.UtcNow.AddDays(27),

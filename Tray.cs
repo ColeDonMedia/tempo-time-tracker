@@ -9,7 +9,8 @@ namespace Tempo;
 /// <summary>Notification-area icon built on the native Shell_NotifyIcon API (no WinForms): click to open, right-click for timer controls.</summary>
 public sealed class TrayService : IDisposable
 {
-    const int WM_APP_TRAY = 0x8001, WM_LBUTTONUP = 0x0202, WM_RBUTTONUP = 0x0205, WM_NULL = 0;
+    const int WM_APP_TRAY = 0x8001, WM_LBUTTONUP = 0x0202, WM_RBUTTONUP = 0x0205, WM_NULL = 0, NIN_BALLOONTIMEOUT = 0x404, NIN_BALLOONUSERCLICK = 0x405;
+    Action? balloonClick;
     const uint NIM_ADD = 0, NIM_MODIFY = 1, NIM_DELETE = 2, NIF_MESSAGE = 1, NIF_ICON = 2, NIF_TIP = 4;
     const uint MF_STRING = 0, MF_GRAYED = 1, MF_SEPARATOR = 0x800, TPM_RETURNCMD = 0x100, TPM_RIGHTBUTTON = 2;
     const int ID_OPEN = 1, ID_TOGGLE = 2, ID_STOP = 3, ID_QUIT = 4, ID_MINI = 5;
@@ -75,6 +76,8 @@ public sealed class TrayService : IDisposable
             int ev = (int)(lParam.ToInt64() & 0xFFFF);
             if (ev == WM_LBUTTONUP) { Show(); handled = true; }
             else if (ev == WM_RBUTTONUP) { ShowMenu(); handled = true; }
+            else if (ev == NIN_BALLOONUSERCLICK) { var a = balloonClick; balloonClick = null; a?.Invoke(); handled = true; }
+            else if (ev == NIN_BALLOONTIMEOUT) { balloonClick = null; handled = true; }
         }
         return IntPtr.Zero;
     }
@@ -125,8 +128,9 @@ public sealed class TrayService : IDisposable
     }
 
     /// <summary>A Windows notification from the tray icon (used for reminders while the window is hidden).</summary>
-    public void Balloon(string title, string text)
+    public void Balloon(string title, string text, Action? onClick = null)
     {
+        balloonClick = onClick;   // run when the person clicks the notification itself
         var d = Data(lastText.Length > 0 ? lastText : "Tempo");
         d.uFlags |= 0x10; // NIF_INFO
         d.szInfoTitle = title.Length > 63 ? title[..63] : title;

@@ -1,0 +1,99 @@
+namespace Tempo;
+
+public enum ReminderKind { Upcoming, DueToday, Overdue }
+
+/// <summary>A payment reminder that is due now. <see cref="Days"/> is days until the due date (Upcoming) or days past it (Overdue).</summary>
+public sealed record ReminderDue(ReminderKind Kind, int Days);
+public sealed record ReminderNote(Invoice Invoice, ReminderDue Due);
+
+/// <summary>
+/// Automatic payment reminders, free of UI so they can be tested. Tempo nudges you (it never emails on its own): the schedule says
+/// when an invoice is due a nudge; the nudge opens the ready reminder email. All dates are the user's local dates.
+/// </summary>
+public static class PaymentReminders
+{
+    public static bool Applies(Invoice inv) => inv.Kind == "Invoice" && inv.Status == "Issued" && inv.Balance > 0;
+
+    static DateTime LocalDate(DateTime utc, TimeZoneInfo tz) => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), tz).Date;
+
+    /// <summary>The reminder that is due right now for this invoice, or null. A nudge already shown (or an email already composed) in the same step does not repeat.</summary>
+    public static ReminderDue? Due(Invoice inv, AppSettings s, DateTime nowUtc, TimeZoneInfo tz)
+    {
+        if (!s.PaymentReminders || s.ReminderMax <= 0 || !Applies(inv) || inv.RemindersSent >= s.ReminderMax) return null;
+        var today = LocalDate(nowUtc, tz);
+        var due = LocalDate(inv.DueUtc, tz);
+        DateTime? touch = null;   // the last time Tempo nudged or an email was composed, as a local date
+        if (inv.LastReminderUtc is DateTime a) touch = LocalDate(a, tz);
+        if (inv.LastReminderPromptUtc is DateTime b && (touch == null || LocalDate(b, tz) > touch)) touch = LocalDate(b, tz);
+        int off = (today - due).Days;
+
+        if (off < 0)
+        {
+            int before = Math.Clamp(s.ReminderDaysBefore, 0, 365);
+            if (before > 0 && -off <= before && (touch == null || touch < due.AddDays(-before))) return new ReminderDue(ReminderKind.Upcoming, -off);
+            return null;
+        }
+        if (off == 0) return s.ReminderOnDueDate && (touch == null || touch < due) ? new ReminderDue(ReminderKind.DueToday, 0) : null;
+
+        int every = Math.Clamp(s.ReminderEveryDaysOverdue, 0, 365);
+        if (every == 0) return null;
+        var from = touch is DateTime t && t >= due ? t : due;   // the cadence counts from the last nudge or email, so a manual reminder resets it
+        return today >= from.AddDays(every) ? new ReminderDue(ReminderKind.Overdue, off) : null;
+    }
+
+    /// <summary>The local date of the next reminder (today when one is due now), or null when none is coming.</summary>
+    public static DateTime? NextDate(Invoice inv, AppSettings s, DateTime nowUtc, TimeZoneInfo tz)
+    {
+        if (!s.PaymentReminders || !Applies(inv)) return null;
+        var today = LocalDate(nowUtc, tz);
+        if (Due(inv, s, nowUtc, tz) != null) return today;
+        for (int d = 1; d <= 400; d++)
+        {
+            var day = today.AddDays(d);
+            if (Due(inv, s, TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(day.AddHours(12), DateTimeKind.Unspecified), tz), tz) != null) return day;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// The same schedule as days from the due date (negative = before), for the reminders Tempo asks Square to send itself.
+    /// Square accepts a limited range, so it stays inside -30..60 days and at most 5 reminders.
+    /// </summary>
+    public static List<int> Schedule(AppSettings s)
+    {
+        var list = new List<int>();
+        if (!s.PaymentReminders || s.ReminderMax <= 0) return list;
+        int before = Math.Clamp(s.ReminderDaysBefore, 0, 365), every = Math.Clamp(s.ReminderEveryDaysOverdue, 0, 365);
+        if (before > 0) list.Add(-before);
+        if (s.ReminderOnDueDate) list.Add(0);
+        if (every > 0) for (int k = 1; k <= 400 && list.Count < s.ReminderMax; k++) list.Add(every * k);
+        return list.Take(s.ReminderMax).Where(d => d is >= -30 and <= 60).Take(5).ToList();
+    }
+
+    /// <summary>Every unpaid invoice that has a reminder due right now.</summary>
+    public static List<ReminderNote> Pending(IEnumerable<Invoice> invoices, AppSettings s, DateTime nowUtc, TimeZoneInfo tz)
+    {
+        var list = new List<ReminderNote>();
+        foreach (var inv in invoices) if (Due(inv, s, nowUtc, tz) is ReminderDue d) list.Add(new ReminderNote(inv, d));
+        return list;
+    }
+
+    /// <summary>The notification text for one invoice, in the app language. Says so when there is no email address to send to.</summary>
+    public static string Message(ReminderNote n)
+    {
+        var inv = n.Invoice;
+        var text = n.Due.Kind switch
+        {
+            ReminderKind.Upcoming => Loc.N(n.Due.Days, "{1} for {2} is due in {0} day", "{1} for {2} is due in {0} days", inv.Number, inv.ClientName),
+            ReminderKind.DueToday => Loc.F("{0} for {1} is due today", inv.Number, inv.ClientName),
+            _ => Loc.N(n.Due.Days, "{1} for {2} is {0} day overdue", "{1} for {2} is {0} days overdue", inv.Number, inv.ClientName),
+        };
+        return string.IsNullOrWhiteSpace(inv.ClientEmail) ? Loc.F("{0}. Add the client's email address to send a reminder.", text) : text;
+    }
+
+    /// <summary>One line for several invoices at once.</summary>
+    public static string Summary(int count) => Loc.N(count, "{0} invoice needs a payment reminder", "{0} invoices need a payment reminder");
+
+    /// <summary>Records that Tempo nudged about these invoices, so each step is announced once.</summary>
+    public static void MarkPrompted(IEnumerable<ReminderNote> notes, DateTime nowUtc) { foreach (var n in notes) n.Invoice.LastReminderPromptUtc = nowUtc; }
+}

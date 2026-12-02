@@ -248,6 +248,40 @@ public partial class MainWindow : Window
         }
     }
 
+    DateTime lastPaymentReminders = DateTime.MinValue;
+
+    /// <summary>
+    /// Automatic payment reminders: a toast (window open) or a tray notification (hidden) per due invoice, and one summary when several are due.
+    /// Clicking it opens the ready reminder email, which the person sends. Nothing is emailed from here.
+    /// </summary>
+    void CheckPaymentReminders()
+    {
+        lastPaymentReminders = DateTime.UtcNow;
+        var s = State.Data.Settings;
+        if (!s.PaymentReminders) return;
+        var now = DateTime.UtcNow;
+        var due = PaymentReminders.Pending(State.Data.Invoices, s, now, State.Tz);
+        if (due.Count == 0) return;
+        PaymentReminders.MarkPrompted(due, now);
+        State.Save();
+        bool visible = IsVisible && WindowState != WindowState.Minimized;
+        string text, label; Action open;
+        if (due.Count == 1)
+        {
+            var n = due[0]; text = PaymentReminders.Message(n);
+            bool hasEmail = !string.IsNullOrWhiteSpace(n.Invoice.ClientEmail);
+            label = Loc.T(hasEmail ? "Send reminder" : "Open Clients");
+            open = () => { ShowFull(); if (hasEmail) InvoicesPage.Email(n.Invoice, true); else Navigate("Clients"); };
+        }
+        else
+        {
+            text = PaymentReminders.Summary(due.Count); label = Loc.T("Open Invoices");
+            open = () => { ShowFull(); InvoicesPage.SetTab("Invoices"); Navigate("Invoices"); };
+        }
+        if (visible) ShowToastAction(text, label, open);
+        else tray?.Balloon("Tempo", text, open);
+    }
+
     DateTime lastRecurringCheck = DateTime.MinValue;
     DateTime lastInbox = DateTime.MinValue;
     void RunRecurring()
@@ -375,6 +409,7 @@ public partial class MainWindow : Window
         if ((DateTime.UtcNow - lastInbox).TotalMilliseconds >= 900) { lastInbox = DateTime.UtcNow; PollAssistantInbox(); }
         if ((DateTime.UtcNow - lastBackupCheck).TotalHours >= 6) { lastBackupCheck = DateTime.UtcNow; BackupService.RunIfDue(); }
         if (DateTime.UtcNow.Second % 15 == 0) CheckReminders();
+        if ((DateTime.UtcNow - lastPaymentReminders).TotalMinutes >= 5) CheckPaymentReminders();   // also fires once at startup
         if (FocusMode.Tick() is string focusMsg) Notify(focusMsg);
         if (!string.IsNullOrEmpty(State.Data.Settings.SyncFolder) && (DateTime.UtcNow - lastSync).TotalMinutes >= 2) { lastSync = DateTime.UtcNow; if (SyncService.Run() is { BlockedRemovals: > 0 } blockedRun && !massDeleteWarned) { massDeleteWarned = true; Notify(Loc.F("Another device deleted {0} items. Open Settings → Sync to review before anything is removed here.", blockedRun.BlockedRemovals)); } }
         if ((DateTime.UtcNow - lastStripe).TotalMinutes >= 15 && SecretStore.Has(State.Dir, IntegrationClient.Stripe)) { lastStripe = DateTime.UtcNow; CheckStripe(); }

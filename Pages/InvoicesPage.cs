@@ -29,6 +29,8 @@ public class InvoicesPage : PageBase
     TextBlock err = null!;
     Button export = null!;
     bool building, applying;
+    bool payAuto;                                          // the pay link is still the one Tempo filled in (Venmo), so it follows the total
+    Button useVenmo = null!; TextBlock venmoNote = null!;
     readonly List<InvoiceLine> custom = new();
 
     public void SelectProject(string id)
@@ -69,6 +71,9 @@ public class InvoicesPage : PageBase
         discount = Ui.Input("0", "0"); po = Ui.Input("", "Optional");
         note = Ui.Input(d.Billing.Note, "Thank you for your business.");
         payLink = Ui.Input(s.DefaultPayLink, "https://…");
+        payAuto = !IsQuote && s.DefaultPayLinkVenmo && Venmo.IsValidUsername(s.VenmoUsername);
+        useVenmo = Ui.Btn("Use Venmo", () => { payAuto = true; payLink.Text = Venmo.Link(s.VenmoUsername, LastTotal, LastCurrency, number.Text.Trim()) ?? payLink.Text; }, "GlassButton");
+        venmoNote = Ui.Text("", 12, "FaintBrush", wrap: true);
         includeTime = Ui.Check("Include tracked time", true);
         includeExpenses = Ui.Check("Include billable expenses", true);
         includeTimesheet = Ui.Check("Attach a timesheet page", false);
@@ -100,7 +105,8 @@ public class InvoicesPage : PageBase
         preset.SelectionChanged += (_, _) => { ApplyPreset(); Changed(); };
         group.SelectionChanged += (_, _) => Changed();
         template.SelectionChanged += (_, _) => Changed();
-        foreach (var t in new[] { number, from, to, dueDays, taxLabel, taxPct, tax2Label, tax2Pct, discount, po, note, payLink, fixedAmount }) t.TextChanged += (_, _) => Changed();
+        foreach (var t in new[] { number, from, to, dueDays, taxLabel, taxPct, tax2Label, tax2Pct, discount, po, note, fixedAmount }) t.TextChanged += (_, _) => Changed();
+        payLink.TextChanged += (_, _) => { if (syncingPay) return; if (!building && !OurVenmoLink(payLink.Text)) payAuto = false; Changed(); };
         foreach (var c in new[] { includeTime, includeExpenses, includeTimesheet, billFixed, reverseCharge }) { c.Checked += (_, _) => Changed(); c.Unchecked += (_, _) => Changed(); }
         from.TextChanged += (_, _) => { if (!building && (string)preset.SelectedItem != "Custom" && !applying) preset.SelectedItem = "Custom"; };
         to.TextChanged += (_, _) => { if (!building && (string)preset.SelectedItem != "Custom" && !applying) preset.SelectedItem = "Custom"; };
@@ -122,7 +128,15 @@ public class InvoicesPage : PageBase
         form.Children.Add(Pair(Ui.Field("DISCOUNT %", discount), IsQuote ? new StackPanel() : Ui.Field("TEMPLATE", template)));
         if (!IsQuote)
         {
-            form.Children.Add(Ui.Field("PAY LINK (OPTIONAL)", payLink));
+            bool venmoOn = Venmo.IsValidUsername(s.VenmoUsername);
+            form.Children.Add(Ui.Field("PAY LINK (OPTIONAL)", payLink, venmoOn ? 8 : 14));
+            if (venmoOn)
+            {
+                var venmoRow = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
+                useVenmo.HorizontalAlignment = HorizontalAlignment.Left; useVenmo.Margin = new Thickness(0, 0, 0, 6);
+                venmoRow.Children.Add(useVenmo); venmoRow.Children.Add(venmoNote);
+                form.Children.Add(venmoRow);
+            }
             var checks = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
             includeTime.Margin = new Thickness(0, 0, 0, 8); includeExpenses.Margin = new Thickness(0, 0, 0, 8); includeTimesheet.Margin = new Thickness(0, 0, 0, 0);
             checks.Children.Add(includeTime); checks.Children.Add(includeExpenses); checks.Children.Add(includeTimesheet);
@@ -257,11 +271,43 @@ public class InvoicesPage : PageBase
         else { fixedNote.Text = info; fixedNote.Visibility = Visibility.Visible; }
     }
 
+    bool syncingPay;
+    decimal LastTotal; string LastCurrency = "USD";
+
+    /// <summary>True when the pay link is a Venmo pay link for the username in Settings (so Tempo may keep it in step with the total).</summary>
+    static bool OurVenmoLink(string? link)
+    {
+        if (!Venmo.IsVenmoPayLink(link)) return false;
+        var u = Venmo.Normalize(State.Data.Settings.VenmoUsername);
+        return u.Length > 0 && (link ?? "").Trim().StartsWith("https://venmo.com/" + u + "?", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Keeps a Venmo link Tempo filled in matching the draft total. Returns true when the field changed.</summary>
+    bool SyncVenmoLink(Invoice inv)
+    {
+        LastTotal = inv.GrandTotal; LastCurrency = inv.Currency;
+        if (IsQuote || !Venmo.IsValidUsername(State.Data.Settings.VenmoUsername)) return false;
+        if (!payAuto && !OurVenmoLink(payLink.Text)) return false;
+        var want = Venmo.Link(State.Data.Settings.VenmoUsername, inv.GrandTotal, inv.Currency, inv.Number);
+        if (want == null || want == payLink.Text) return false;
+        syncingPay = true; try { payLink.Text = want; } finally { syncingPay = false; }
+        return true;
+    }
+
+    void UpdateVenmoNote(Invoice? inv)
+    {
+        bool usd = inv == null || inv.Currency.Equals("USD", StringComparison.OrdinalIgnoreCase);
+        useVenmo.IsEnabled = usd && inv != null && inv.GrandTotal > 0;
+        venmoNote.Text = usd ? Loc.T("Venmo can't tell Tempo when you're paid. Mark the invoice paid when the money arrives.") : Loc.T("Venmo works only for USD invoices.");
+    }
+
     void UpdatePreview()
     {
         UpdateFixedNote();
         previewHost.Children.Clear();
         var draft = Calc(out var error);
+        if (draft != null && SyncVenmoLink(draft.Invoice)) draft = Calc(out error);
+        UpdateVenmoNote(draft?.Invoice);
         Dialogs.SetError(err, error);
         export.IsEnabled = draft != null && draft.Invoice.Lines.Count > 0;
         if (draft == null) return;
@@ -346,7 +392,30 @@ public class InvoicesPage : PageBase
             if (inv.ReverseCharge) Tot(Loc.T("VAT reverse charge"), Fmt.Money(0, inv.Currency));
             Tot(IsQuote ? Loc.T("Total").ToUpperInvariant() : Loc.T("TOTAL DUE"), Fmt.Money(inv.GrandTotal, inv.Currency), true);
             if (!IsQuote && !string.IsNullOrWhiteSpace(inv.PayLink))
-                paper.Children.Add(T(Loc.T("PAY ONLINE") + ": " + inv.PayLink, 11, blue).WithMargin(0, 10, 0, 0));
+            {
+                var pay = new Grid { Margin = new Thickness(0, 10, 0, 0) };
+                pay.ColumnDefinitions.Add(new ColumnDefinition()); pay.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                var payText = new StackPanel();
+                payText.Children.Add(T(Loc.T("PAY ONLINE"), 11, blue, FontWeights.SemiBold));
+                var linkText = T(inv.PayLink, 11, mute); linkText.TextWrapping = TextWrapping.Wrap; linkText.TextTrimming = TextTrimming.None; linkText.Margin = new Thickness(0, 2, 12, 0);
+                payText.Children.Add(linkText);
+                pay.Children.Add(payText);
+                var qr = PayQr.Matrix(inv);   // the same code the PDF prints, always black on white
+                if (qr != null)
+                {
+                    double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
+                    var bmp = QrImage.Render(qr, (int)(120 * dpi));   // a whole number of device pixels per module, so edges stay sharp
+                    var img = new System.Windows.Controls.Image { Source = bmp, Width = bmp.PixelWidth / dpi, Height = bmp.PixelHeight / dpi, Stretch = Stretch.Fill, SnapsToDevicePixels = true };
+                    RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.NearestNeighbor);
+                    System.Windows.Automation.AutomationProperties.SetName(img, Loc.T("QR code for the pay link"));
+                    var qrBox = new StackPanel();
+                    qrBox.Children.Add(new Border { Background = Brushes.White, Child = img });
+                    qrBox.Children.Add(new TextBlock { Text = Loc.T("Scan to pay"), FontSize = 10.5, Foreground = mute, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 2, 0, 0) });
+                    Grid.SetColumn(qrBox, 1); pay.Children.Add(qrBox);
+                }
+                else payText.Children.Add(T(Loc.T("This pay link is too long for a QR code. Use a shorter link."), 10.5, mute).WithMargin(0, 4, 0, 0));
+                paper.Children.Add(pay);
+            }
             if (inv.IncludeTimesheet && inv.Timesheet.Count > 0)
                 paper.Children.Add(T(Loc.T("TIMESHEET") + $" · {inv.Timesheet.Count}", 11, mute).WithMargin(0, 6, 0, 0));
         }
@@ -449,6 +518,12 @@ public class InvoicesPage : PageBase
             var bad = inv.SquareStatus is "CANCELED" or "FAILED" or "REFUNDED" or "PARTIALLY_REFUNDED";
             l.Children.Add(Ui.Text(IntegrationsUi.SquareStatusText(inv.SquareStatus) + acct, 12, bad ? "WarnBrush" : "AccentBrush"));
         }
+        if (PaymentReminders.Applies(inv))
+        {
+            var s = State.Data.Settings;
+            var next = PaymentReminders.NextDate(inv, s, DateTime.UtcNow, State.Tz);
+            if (next is DateTime nd) l.Children.Add(Ui.Text(Loc.F("Next reminder: {0}", Fmt.Date(nd)), 12, "FaintBrush"));
+        }
         g.Children.Add(l);
 
         var totals = new StackPanel { Margin = new Thickness(12, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center };
@@ -493,6 +568,11 @@ public class InvoicesPage : PageBase
                 }
                 else if (!draftOnly)
                     acts.Children.Add(Ui.IconBtn(Icons.Link, "Open Square's payment page", () => IntegrationsUi.OpenInSquare(inv)));
+            }
+            if (inv.Status == "Issued" && !string.IsNullOrWhiteSpace(inv.PayLink))
+            {
+                acts.Children.Add(Ui.IconBtn(Icons.Qr, "Save QR code", () => SaveQr(inv)));
+                acts.Children.Add(Ui.IconBtn(Icons.Copy, "Copy QR code", () => CopyQr(inv)));
             }
             if (inv.Status == "Issued")
             {
@@ -655,6 +735,7 @@ public class InvoicesPage : PageBase
             Template = quote.Template, PayLink = SafeOpen.IsPayLink(s.DefaultPayLink) ? s.DefaultPayLink : "", ConvertedFrom = quote.Id
         };
         InvoiceService.ApplyTotals(inv);
+        inv.PayLink = Venmo.DefaultPayLink(s, inv);
         d.Invoices.Add(inv);
         d.InvoiceCounter = Math.Max(d.InvoiceCounter, 1) + 1;
         d.InvoiceNumber = State.NextInvoiceNumber();
@@ -665,7 +746,21 @@ public class InvoicesPage : PageBase
     }
 
     /// <summary>Opens a ready-to-send email in the user's mail app with the PDF attached (they press Send).</summary>
-    static void Email(Invoice inv, bool reminder)
+    static void SaveQr(Invoice inv)
+    {
+        var m = PayQr.Matrix(inv);
+        if (m == null) { State.Toast("This pay link is too long for a QR code. Use a shorter link.", true); return; }
+        if (QrImage.SavePng(m, inv.Number + "-pay.png", Loc.T("Save QR code"))) State.Toast("QR code saved");
+    }
+
+    static void CopyQr(Invoice inv)
+    {
+        var m = PayQr.Matrix(inv);
+        if (m == null) { State.Toast("This pay link is too long for a QR code. Use a shorter link.", true); return; }
+        if (QrImage.Copy(m)) State.Toast("QR code copied");
+    }
+
+    internal static void Email(Invoice inv, bool reminder)
     {
         // make sure there is an up-to-date PDF to attach
         // always attach a fresh copy written by Tempo into its own folder, never whatever path the record points at

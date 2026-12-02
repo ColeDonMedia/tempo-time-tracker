@@ -215,6 +215,7 @@ public static partial class SelfTest
         ScheduleTests();
         InvoiceServiceTests();
         McpTests();
+        PaymentTests();
     }
 
     // ---------- InvoiceService: the UI-free issue path (also used by headless callers) ----------

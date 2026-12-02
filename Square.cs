@@ -121,7 +121,7 @@ public static class SquareSync
         return JsonSerializer.Serialize(new Dictionary<string, object> { ["idempotency_key"] = key, ["order"] = order });
     }
 
-    public static string InvoiceBody(Invoice inv, string locationId, string orderId, string customerId, string key, DateTime todayLocal)
+    public static string InvoiceBody(Invoice inv, string locationId, string orderId, string customerId, string key, DateTime todayLocal, AppSettings? settings = null)
     {
         var invoice = new Dictionary<string, object>
         {
@@ -139,6 +139,16 @@ public static class SquareSync
         };
         var note = Cap(inv.Note.Replace("\r", " ").Replace("\n", " "), 4000);
         if (note.Length > 0) invoice["description"] = note;
+        if (settings != null)
+        {
+            // Square sends these itself, relative to the due date (negative = before). Kept inside -30..60 days and 5 reminders (see PaymentReminders.Schedule).
+            var reminders = PaymentReminders.Schedule(settings).Select(d => (object)new Dictionary<string, object>
+            {
+                ["relative_scheduled_days"] = d,
+                ["message"] = Cap(Loc.FFor(inv.Language, d < 0 ? "Reminder: invoice {0} is due soon." : d == 0 ? "Reminder: invoice {0} is due today." : "Reminder: invoice {0} is overdue.", inv.Number), 1000),
+            }).ToList();
+            if (reminders.Count > 0) ((List<object>)invoice["payment_requests"]).Cast<Dictionary<string, object>>().First()["reminders"] = reminders;
+        }
         return JsonSerializer.Serialize(new Dictionary<string, object> { ["idempotency_key"] = key, ["invoice"] = invoice });
     }
 

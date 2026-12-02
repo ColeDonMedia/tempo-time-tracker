@@ -449,7 +449,7 @@ public static class InvoiceService
         y += 14;
         bool hasPay = !quote && !string.IsNullOrWhiteSpace(inv.PayLink);
         // Stripe payment links carry the invoice number, so Tempo can match the payment back to this invoice
-        var payUrl = StripeSync.WithReference(inv.PayLink ?? "", inv.Number);
+        var payUrl = PayQr.Url(inv);
         double qrSize = 84;
         if (!string.IsNullOrWhiteSpace(inv.PaymentInstructions) || hasPay)
         {

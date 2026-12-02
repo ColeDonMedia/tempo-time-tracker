@@ -98,6 +98,8 @@ public class SettingsPage : PageBase
             s.DefaultPayLink = payL.Text.Trim(); State.Save();
         };
         bd.Children.Add(Pair(Ui.Field("DEFAULT TEMPLATE", tpl), Ui.Field("DEFAULT PAY LINK", payL)));
+        BuildVenmo(bd, s);
+        BuildReminders(bd, s);
         bd.Children.Add(Pair(Ui.Field("LATE FEE (%)", lateP), Ui.Field("GRACE PERIOD (DAYS)", grace)));
         var costR = Ui.Input(s.DefaultCostRate > 0 ? Fmt.Dec(s.DefaultCostRate) : "", "0");
         costR.LostFocus += (_, _) =>
@@ -438,6 +440,71 @@ public class SettingsPage : PageBase
             Build();
             return true;
         }, 520);
+    }
+
+    /// <summary>Venmo username (no payment details are stored, only the public handle), its QR code and the "default pay link is Venmo" choice.</summary>
+    static void BuildVenmo(StackPanel bd, AppSettings s)
+    {
+        var venmo = Ui.Input(s.VenmoUsername, "username");
+        var venmoErr = Dialogs.ErrorLabel(); venmoErr.Margin = new Thickness(0, -8, 0, 8);
+        var venmoQr = Ui.Btn("Save Venmo QR code", () =>
+        {
+            var m = QrCode.Encode(Venmo.ProfileLink(s.VenmoUsername) ?? "");
+            if (m == null) { State.Toast("Add a valid Venmo username first.", true); return; }
+            if (QrImage.SavePng(m, "venmo-" + Venmo.Normalize(s.VenmoUsername) + ".png", Loc.T("Save Venmo QR code"))) State.Toast("QR code saved");
+        }, "GlassButton", Icons.Qr);
+        venmoQr.IsEnabled = Venmo.IsValidUsername(s.VenmoUsername);
+        var venmoDefault = Ui.Check("Make the default pay link a Venmo link for each invoice total (USD invoices)", s.DefaultPayLinkVenmo);
+        venmoDefault.IsEnabled = venmoQr.IsEnabled;
+        venmoDefault.Checked += (_, _) => { s.DefaultPayLinkVenmo = true; State.Save(); };
+        venmoDefault.Unchecked += (_, _) => { s.DefaultPayLinkVenmo = false; State.Save(); };
+        venmo.LostFocus += (_, _) =>
+        {
+            var name = Venmo.Normalize(venmo.Text);
+            if (name.Length > 0 && !Venmo.IsValidUsername(name)) { Dialogs.SetError(venmoErr, "Use 5 to 30 letters, numbers, - or _."); return; }
+            Dialogs.SetError(venmoErr, null);
+            venmo.Text = name; s.VenmoUsername = name;
+            if (name.Length == 0) { s.DefaultPayLinkVenmo = false; venmoDefault.IsChecked = false; }
+            venmoQr.IsEnabled = venmoDefault.IsEnabled = name.Length > 0;
+            State.Save();
+        };
+        var row = new Grid();
+        row.ColumnDefinitions.Add(new ColumnDefinition()); row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        venmoQr.Margin = new Thickness(14, 0, 0, 0); venmoQr.VerticalAlignment = VerticalAlignment.Bottom; venmoQr.Height = 36;
+        Grid.SetColumn(venmoQr, 1); row.Children.Add(Ui.Field("VENMO USERNAME (OPTIONAL)", venmo, 8)); row.Children.Add(venmoQr);
+        bd.Children.Add(row);
+        bd.Children.Add(venmoErr);
+        bd.Children.Add(venmoDefault.WithMargin(0, 0, 0, 6));
+        bd.Children.Add(Ui.Text("Only your public Venmo username is saved. Venmo can't tell Tempo when you're paid, so mark invoices paid yourself.", 12, "FaintBrush", wrap: true).WithMargin(0, 0, 0, 14));
+    }
+
+    /// <summary>Automatic payment reminders: Tempo shows a notification and prepares the email; you press send. Nothing is sent on its own.</summary>
+    static void BuildReminders(StackPanel bd, AppSettings s)
+    {
+        bd.Children.Add(Ui.Text("Payment reminders", 14, "TextBrush", FontWeights.SemiBold).WithMargin(0, 6, 0, 4));
+        var on = Ui.Check("Remind me about unpaid invoices", s.PaymentReminders);
+        var due = Ui.Check("Remind me on the due date", s.ReminderOnDueDate);
+        var before = Ui.Input(s.ReminderDaysBefore.ToString(), "3");
+        var every = Ui.Input(s.ReminderEveryDaysOverdue.ToString(), "7");
+        var max = Ui.Input(s.ReminderMax.ToString(), "5");
+        var fields = new StackPanel();
+        void Enable() => fields.IsEnabled = on.IsChecked == true;
+        on.Checked += (_, _) => { s.PaymentReminders = true; State.Save(); Enable(); };
+        on.Unchecked += (_, _) => { s.PaymentReminders = false; State.Save(); Enable(); };
+        due.Checked += (_, _) => { s.ReminderOnDueDate = true; State.Save(); };
+        due.Unchecked += (_, _) => { s.ReminderOnDueDate = false; State.Save(); };
+        void Int(TextBox box, int lo, int hi, Func<int> get, Action<int> set)
+            => box.LostFocus += (_, _) => { if (int.TryParse(box.Text.Trim(), out var n) && n >= lo && n <= hi) { set(n); State.Save(); } else box.Text = get().ToString(); };
+        Int(before, 0, 30, () => s.ReminderDaysBefore, n => s.ReminderDaysBefore = n);
+        Int(every, 0, 60, () => s.ReminderEveryDaysOverdue, n => s.ReminderEveryDaysOverdue = n);
+        Int(max, 1, 20, () => s.ReminderMax, n => s.ReminderMax = n);
+        bd.Children.Add(on.WithMargin(0, 0, 0, 10));
+        fields.Children.Add(due.WithMargin(0, 0, 0, 10));
+        fields.Children.Add(Pair(Ui.Field("DAYS BEFORE DUE (0 = NONE)", before), Ui.Field("WHEN OVERDUE, EVERY (DAYS, 0 = NONE)", every)));
+        fields.Children.Add(Pair(Ui.Field("MOST REMINDERS PER INVOICE", max), new Border()));
+        bd.Children.Add(fields);
+        bd.Children.Add(Ui.Text("Tempo shows a notification and opens a ready email. Nothing is sent until you press send.", 12, "FaintBrush", wrap: true).WithMargin(0, 0, 0, 14));
+        Enable();
     }
 
     static Border Block(UIElement c) { var b = Ui.Card(c); b.Margin = new Thickness(0, 0, 0, 18); return b; }
