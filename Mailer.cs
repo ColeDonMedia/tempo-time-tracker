@@ -28,7 +28,13 @@ public static class Mailer
     const int MAPI_TO = 1, MAPI_LOGON_UI = 0x1, MAPI_DIALOG = 0x8, MAPI_USER_ABORT = 1;
 
     /// <summary>True if a compose window opened (or the user cancelled it). False means no MAPI mail app: use <see cref="Fallback"/>.</summary>
-    public static bool Compose(string to, string subject, string body, string? attachment)
+    public static bool Compose(string to, string subject, string body, string? attachment) => Compose(to, subject, body, attachment, OwnerHandle());
+
+    /// <summary>The main window's handle, or zero when there is no window (the headless --mcp mode). Read it on the UI thread.</summary>
+    public static IntPtr OwnerHandle() => (object?)MainWindow.Instance is MainWindow w ? new System.Windows.Interop.WindowInteropHelper(w).Handle : IntPtr.Zero;
+
+    /// <summary>Same as above with an explicit owner window, so it can run on another thread or without a window.</summary>
+    public static bool Compose(string to, string subject, string body, string? attachment, IntPtr owner)
     {
         var allocs = new List<(IntPtr Ptr, Type Type)>();
         try
@@ -48,8 +54,7 @@ public static class Mailer
                 Marshal.StructureToPtr(f, p, false);
                 msg.FileCount = 1; msg.Files = p;
             }
-            var hwnd = new System.Windows.Interop.WindowInteropHelper(MainWindow.Instance).Handle;
-            var rc = MAPISendMailW(IntPtr.Zero, hwnd, ref msg, MAPI_DIALOG | MAPI_LOGON_UI, 0);
+            var rc = MAPISendMailW(IntPtr.Zero, owner, ref msg, MAPI_DIALOG | MAPI_LOGON_UI, 0);
             return rc == 0 || rc == MAPI_USER_ABORT;
         }
         catch { return false; }   // no mapi32 / no default mail client

@@ -1,0 +1,545 @@
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace Tempo;
+
+/// <summary>What a tool call produced. The toast fields let a running Tempo window tell the user what an assistant just did.</summary>
+public sealed class ToolOutcome
+{
+    public string Text = ""; public JsonNode? Structured; public bool IsError;
+    public string? ToastKey; public string? ToastArg;
+    public static ToolOutcome Ok(string text, JsonNode? structured = null) => new() { Text = text, Structured = structured };
+    public static ToolOutcome Fail(string text) => new() { Text = text, IsError = true };
+}
+
+public sealed record ToolDef(string Name, string Description, JsonObject Schema, bool Write);
+
+/// <summary>
+/// The tools an AI assistant can use through MCP, written against State.Data and free of any UI.
+/// Reads are always allowed; every write needs Settings.AllowAiChanges. There is deliberately no delete tool.
+/// </summary>
+public static class McpTools
+{
+    public const string ToastProject = "An AI assistant added project “{0}”";
+    public const string ToastClient = "An AI assistant added client “{0}”";
+    public const string ToastUpdated = "An AI assistant updated project “{0}”";
+    public const string ToastInvoice = "An AI assistant created invoice {0}";
+
+    public const string SwitchLabel = "Let AI assistants add and change projects, clients and invoices";
+    const int MaxName = 200, MaxNotes = 4000, MaxNotesTotal = 20000, MaxMilestonesPerCall = 50, MaxMilestonesPerProject = 200;
+    static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+    // ---------------- schemas ----------------
+    static JsonObject Str(string d) => new() { ["type"] = "string", ["description"] = d };
+    static JsonObject Num(string d) => new() { ["type"] = "number", ["description"] = d };
+    static JsonObject Bool(string d) => new() { ["type"] = "boolean", ["description"] = d };
+    static JsonObject Obj(JsonObject props, params string[] required)
+    {
+        var o = new JsonObject { ["type"] = "object", ["properties"] = props, ["additionalProperties"] = false };
+        if (required.Length > 0) { var r = new JsonArray(); foreach (var s in required) r.Add(s); o["required"] = r; }
+        return o;
+    }
+    static JsonObject MilestoneItems(string d) => new()
+    {
+        ["type"] = "array", ["description"] = d, ["maxItems"] = MaxMilestonesPerCall,
+        ["items"] = Obj(new JsonObject { ["title"] = Str("Milestone title (max 200 characters)."), ["due_date"] = Str("Optional date, yyyy-mm-dd.") }, "title")
+    };
+    const string DateHelp = "yyyy-mm-dd (for example 2026-03-31). No other format is accepted.";
+
+    public static IReadOnlyList<ToolDef> Tools { get; } = new List<ToolDef>
+    {
+        new("list_clients", "List the clients in Tempo (name, email, default hourly rate, currency). Use this to see who exists before adding a client or project.",
+            Obj(new JsonObject { ["include_archived"] = Bool("Also list archived clients. Default false.") }), false),
+        new("list_projects", "List the projects in Tempo with client, hourly rate, due date, the next upcoming deadline (project or milestone), milestone progress, hours tracked and the unbilled amount. Call this FIRST when importing work from email so you do not add duplicates.",
+            Obj(new JsonObject { ["include_archived"] = Bool("Also list archived projects. Default false.") }), false),
+        new("get_project", "Get one project in full: notes, every milestone with its id, due dates and billing totals. Find it by id, or by name (add client when several clients have a project with that name).",
+            Obj(new JsonObject { ["id"] = Str("The project id from list_projects."), ["name"] = Str("The project name (case-insensitive). Use instead of id."), ["client"] = Str("Client name, to tell apart projects that share a name.") }), false),
+        new("list_unbilled", "List projects that have billable time not yet on an invoice, with the unbilled hours and amount for each. Use it to decide what can be invoiced.",
+            Obj(new JsonObject()), false),
+        new("list_invoices", "List invoices and quotes: number, kind, client, project, status (Issued, Paid or Void), issue date, due date, total, balance still owed, currency and the client's email.",
+            Obj(new JsonObject { ["status"] = Str("Only invoices with this status: Issued, Paid or Void.") }), false),
+        new("add_client", "Add a client (a person or company that is billed). Safe to repeat: a client with the same name (ignoring case) is reused, and a missing email is filled in. Needs the 'AI assistants' switch in Tempo's Settings.",
+            Obj(new JsonObject { ["name"] = Str("Client name (max 200 characters)."), ["email"] = Str("Billing email address, if known.") }, "name"), true),
+        new("add_project", "Add a project for a client. The client is created if it does not exist yet. If the same project name already exists for that client nothing is added and the existing one is reported. Everything is checked first, so a bad value creates nothing. Needs the 'AI assistants' switch in Tempo's Settings.",
+            Obj(new JsonObject
+            {
+                ["name"] = Str("Project name (max 200 characters)."),
+                ["client"] = Str("Client name. Created when new."),
+                ["client_email"] = Str("The client's billing email, if known."),
+                ["hourly_rate"] = Num("Hourly rate, 0 to 100000. Defaults to the client's default rate, else 0."),
+                ["due_date"] = Str("Project deadline. " + DateHelp),
+                ["notes"] = Str("Context for the user, for example where the work came from (max 4000 characters)."),
+                ["milestones"] = MilestoneItems("Up to 50 milestones, each with a title and an optional due_date.")
+            }, "name", "client"), true),
+        new("update_project", "Change an existing project: set or clear its due date, set the hourly rate, ADD notes (existing notes are never overwritten) and add milestones (a milestone whose title already exists is skipped). Needs the 'AI assistants' switch in Tempo's Settings.",
+            Obj(new JsonObject
+            {
+                ["project"] = Str("Project id or name."),
+                ["client"] = Str("Client name, only to tell apart projects that share a name."),
+                ["due_date"] = Str("New deadline. " + DateHelp + " An empty string clears it."),
+                ["append_notes"] = Str("Text to add after the existing notes (max 4000 characters)."),
+                ["hourly_rate"] = Num("New hourly rate, 0 to 100000."),
+                ["add_milestones"] = MilestoneItems("Up to 50 milestones to add.")
+            }, "project"), true),
+        new("add_milestone", "Add one milestone to a project. The same title with the same date is not added twice. Needs the 'AI assistants' switch in Tempo's Settings.",
+            Obj(new JsonObject
+            {
+                ["project"] = Str("Project id or name."), ["client"] = Str("Client name, only to tell apart projects that share a name."),
+                ["title"] = Str("Milestone title (max 200 characters)."), ["due_date"] = Str("Optional. " + DateHelp)
+            }, "project", "title"), true),
+        new("complete_milestone", "Mark a milestone done (or not done). Needs the 'AI assistants' switch in Tempo's Settings.",
+            Obj(new JsonObject
+            {
+                ["project"] = Str("Project id or name."), ["client"] = Str("Client name, only to tell apart projects that share a name."),
+                ["milestone"] = Str("Milestone id or title."), ["done"] = Bool("true (default) to mark done, false to reopen.")
+            }, "project", "milestone"), true),
+        new("create_invoice", "Create and issue an invoice for all unbilled billable time (and expenses) of a project, and save its PDF. Returns the invoice number, total, the client's email and a ready-to-send email (to, subject, body) plus the PDF path. Refuses when nothing is unbilled. It does NOT email anything. Needs the 'AI assistants' switch in Tempo's Settings.",
+            Obj(new JsonObject { ["project"] = Str("Project id or name."), ["client"] = Str("Client name, only to tell apart projects that share a name.") }, "project"), true),
+        new("email_invoice", "Open a draft email with the invoice PDF attached in the user's mail app. Tempo never sends it: the user reviews it and presses Send. Needs the 'AI assistants' switch in Tempo's Settings.",
+            Obj(new JsonObject { ["invoice_number"] = Str("The invoice number, for example INV-2026-003.") }, "invoice_number"), true),
+    };
+
+    static readonly HashSet<string> WriteNames = Tools.Where(t => t.Write).Select(t => t.Name).ToHashSet();
+    public static bool IsWrite(string name) => WriteNames.Contains(name);
+
+    // ---------------- entry point ----------------
+    public static ToolOutcome Call(string name, JsonObject args)
+    {
+        if (!Tools.Any(t => t.Name == name)) return ToolOutcome.Fail($"Unknown tool “{name}”. Use tools/list to see what is available.");
+        if (IsWrite(name) && !State.Data.Settings.AllowAiChanges)
+            return ToolOutcome.Fail($"Changes by AI assistants are turned off in Tempo. Ask the user to open Tempo, go to Settings → AI assistants, tick “{SwitchLabel}”, and then try again. Reading data still works.");
+        try
+        {
+            return name switch
+            {
+                "list_clients" => ListClients(args),
+                "list_projects" => ListProjects(args),
+                "get_project" => GetProject(args),
+                "list_unbilled" => ListUnbilled(),
+                "list_invoices" => ListInvoices(args),
+                "add_client" => AddClient(args),
+                "add_project" => AddProject(args),
+                "update_project" => UpdateProject(args),
+                "add_milestone" => AddMilestone(args),
+                "complete_milestone" => CompleteMilestone(args),
+                "create_invoice" => CreateInvoice(args),
+                "email_invoice" => EmailInvoice(args),
+                _ => ToolOutcome.Fail("Unknown tool.")
+            };
+        }
+        catch (InvoiceException ex) { return ToolOutcome.Fail(ex.Message); }
+        catch (Exception ex) { return ToolOutcome.Fail("Tempo could not do that: " + ex.Message); }
+    }
+
+    // ---------------- cleaning and validation ----------------
+    static string Clamp(string s, int max)
+    {
+        s = s.Trim();
+        if (s.Length > max) { s = s[..max]; if (char.IsHighSurrogate(s[^1])) s = s[..^1]; s = s.TrimEnd(); }
+        return s;
+    }
+
+    /// <summary>A single line: control and invisible characters removed, tabs and line breaks become a space, trimmed, cut to <paramref name="max"/>.</summary>
+    public static string CleanLine(string? s, int max)
+    {
+        if (string.IsNullOrEmpty(s)) return "";
+        var sb = new StringBuilder(s.Length);
+        for (int i = 0; i < s.Length; i++)
+        {
+            char c = s[i];
+            if (c == '\r' && i + 1 < s.Length && s[i + 1] == '\n') { sb.Append(' '); i++; continue; }
+            if (c is '\r' or '\n' or '\t' or '\u0085' or (char)0x2028 or (char)0x2029) { sb.Append(' '); continue; }
+            var cat = char.GetUnicodeCategory(c);
+            if (cat is UnicodeCategory.Control or UnicodeCategory.Format) continue;
+            sb.Append(c);
+        }
+        return Clamp(sb.ToString(), max);
+    }
+
+    /// <summary>Multi-line text (notes): line breaks kept as \n, tabs become a space, control and invisible characters removed.</summary>
+    public static string CleanText(string? s, int max)
+    {
+        if (string.IsNullOrEmpty(s)) return "";
+        var sb = new StringBuilder(s.Length);
+        for (int i = 0; i < s.Length; i++)
+        {
+            char c = s[i];
+            if (c == '\r' && i + 1 < s.Length && s[i + 1] == '\n') { sb.Append('\n'); i++; continue; }
+            if (c is '\r' or '\n' or '\u0085' or (char)0x2028 or (char)0x2029) { sb.Append('\n'); continue; }
+            if (c == '\t') { sb.Append(' '); continue; }
+            var cat = char.GetUnicodeCategory(c);
+            if (cat is UnicodeCategory.Control or UnicodeCategory.Format) continue;
+            sb.Append(c);
+        }
+        return Clamp(sb.ToString(), max);
+    }
+
+    static readonly Regex EmailRx = new(@"^[^\s@<>""',;:\\()\[\]]+@[^\s@<>""',;:\\()\[\]]+\.[^\s@<>""',;:\\()\[\]]{2,}\z", RegexOptions.Compiled);
+    public static bool IsValidEmail(string s) => s.Length is > 0 and <= 254 && EmailRx.IsMatch(s);
+
+    /// <summary>Only yyyy-MM-dd, read the same on every PC.</summary>
+    public static bool TryParseDate(string s, out DateTime d)
+    {
+        if (DateTime.TryParseExact(s, "yyyy-MM-dd", Inv, DateTimeStyles.None, out d) && d.Year is >= 1990 and <= 2100) return true;
+        d = default; return false;
+    }
+
+    static string? DateStr(DateTime? d) => d?.ToString("yyyy-MM-dd", Inv);
+
+    /// <summary>An optional string argument: absent or null gives null; any other type is an error.</summary>
+    static bool TryStr(JsonObject a, string key, out string? value, out string? err)
+    {
+        value = null; err = null;
+        if (!a.TryGetPropertyValue(key, out var n) || n == null) return true;
+        if (n is JsonValue v && v.TryGetValue<string>(out var s)) { value = s; return true; }
+        err = $"“{key}” must be text."; return false;
+    }
+
+    static bool TryBool(JsonObject a, string key, bool def, out bool value, out string? err)
+    {
+        value = def; err = null;
+        if (!a.TryGetPropertyValue(key, out var n) || n == null) return true;
+        if (n is JsonValue v && v.TryGetValue<bool>(out var b)) { value = b; return true; }
+        err = $"“{key}” must be true or false."; return false;
+    }
+
+    static bool TryRate(JsonObject a, string key, out decimal? value, out string? err)
+    {
+        value = null; err = null;
+        if (!a.TryGetPropertyValue(key, out var n) || n == null) return true;
+        decimal r;
+        if (n is JsonValue v && (v.TryGetValue<decimal>(out r) || (v.TryGetValue<double>(out var dbl) && decimal.TryParse(dbl.ToString("R", Inv), NumberStyles.Float, Inv, out r))
+            || (v.TryGetValue<string>(out var str) && decimal.TryParse(str, NumberStyles.Number, Inv, out r))))
+        {
+            if (r < 0 || r > 100000) { err = "“hourly_rate” must be between 0 and 100000."; return false; }
+            value = Math.Round(r, 2); return true;
+        }
+        err = $"“{key}” must be a number."; return false;
+    }
+
+    /// <summary>An optional yyyy-mm-dd argument. <paramref name="present"/> says whether it was given; an empty string means "clear" and gives a null date.</summary>
+    static bool TryDateArg(JsonObject a, string key, out bool present, out DateTime? value, out string? err)
+    {
+        present = false; value = null; err = null;
+        if (!a.TryGetPropertyValue(key, out var n) || n == null) return true;
+        if (!TryStr(a, key, out var s, out err)) return false;
+        present = true;
+        s = (s ?? "").Trim();
+        if (s.Length == 0) return true;
+        if (!TryParseDate(s, out var d)) { err = $"“{key}” must look like 2026-03-31 (yyyy-mm-dd)."; return false; }
+        value = d; return true;
+    }
+
+    sealed record MsIn(string Title, DateTime? Due);
+
+    static bool TryMilestones(JsonObject a, string key, out List<MsIn> list, out string? err)
+    {
+        list = new(); err = null;
+        if (!a.TryGetPropertyValue(key, out var n) || n == null) return true;
+        if (n is not JsonArray arr) { err = $"“{key}” must be a list."; return false; }
+        if (arr.Count > MaxMilestonesPerCall) { err = $"At most {MaxMilestonesPerCall} milestones can be added in one call."; return false; }
+        int i = 0;
+        foreach (var item in arr)
+        {
+            i++;
+            if (item is not JsonObject o) { err = $"Milestone {i} must be an object with a title."; return false; }
+            if (!TryStr(o, "title", out var t, out err)) return false;
+            var title = CleanLine(t, MaxName);
+            if (title.Length == 0) { err = $"Milestone {i} needs a title."; return false; }
+            if (!TryDateArg(o, "due_date", out _, out var due, out err)) { err = $"Milestone “{title}”: " + err; return false; }
+            list.Add(new MsIn(title, due));
+        }
+        return true;
+    }
+
+    // ---------------- lookups ----------------
+    static bool SameName(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    static Project? FindProject(string idOrName, string? client, out string? err)
+    {
+        err = null;
+        var key = CleanLine(idOrName, MaxName);
+        if (key.Length == 0) { err = "Say which project (its id or name)."; return null; }
+        var d = State.Data;
+        var byId = d.Projects.FirstOrDefault(p => p.Id == key);
+        if (byId != null) return byId;
+        var hits = d.Projects.Where(p => SameName(p.Name, key)).ToList();
+        var cl = CleanLine(client, MaxName);
+        if (cl.Length > 0) hits = hits.Where(p => SameName(State.ClientName(p), cl)).ToList();
+        if (hits.Count == 0) { err = $"No project named “{key}”" + (cl.Length > 0 ? $" for client “{cl}”" : "") + ". Use list_projects to see the names."; return null; }
+        if (hits.Count > 1)
+        {
+            err = $"More than one project is named “{key}” (clients: {string.Join(", ", hits.Select(p => "“" + State.ClientName(p) + "”"))}). Pass the client name, or use the project id."; return null;
+        }
+        return hits[0];
+    }
+
+    static decimal HoursOf(Project p) => Math.Round(State.Data.Sessions.Where(s => s.ProjectId == p.Id).Sum(s => s.DurationMilliseconds) / 3600000m, 2);
+    static string CurrencyOf(Project p) => State.ClientOf(p) is { Currency.Length: > 0 } c ? c.Currency : State.Data.Settings.CurrencyCode;
+
+    static JsonObject MilestoneJson(Milestone m) => new()
+    {
+        ["id"] = m.Id, ["title"] = m.Title, ["due_date"] = DateStr(m.DueDate), ["done"] = m.Done, ["done_utc"] = m.DoneUtc?.ToString("o", Inv)
+    };
+
+    static JsonObject ProjectRow(Project p)
+    {
+        var (done, total) = Schedule.Progress(p);
+        return new JsonObject
+        {
+            ["id"] = p.Id, ["name"] = p.Name, ["client"] = State.ClientName(p), ["hourly_rate"] = p.HourlyRate,
+            ["due_date"] = DateStr(p.DueDate), ["next_deadline"] = DateStr(Schedule.NextDeadline(p)), ["archived"] = p.Archived,
+            ["milestones_done"] = done, ["milestones_total"] = total, ["hours_tracked"] = HoursOf(p),
+            ["unbilled_amount"] = State.UnbilledFor(p.Id), ["currency"] = CurrencyOf(p)
+        };
+    }
+
+    static ToolOutcome Json(string summary, JsonObject structured) => ToolOutcome.Ok(summary + "\n" + structured.ToJsonString(), structured);
+
+    // ---------------- read tools ----------------
+    static ToolOutcome ListClients(JsonObject a)
+    {
+        if (!TryBool(a, "include_archived", false, out var all, out var err)) return ToolOutcome.Fail(err!);
+        var rows = new JsonArray();
+        foreach (var c in State.Data.Clients.Where(c => all || !c.Archived).OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase))
+            rows.Add(new JsonObject
+            {
+                ["id"] = c.Id, ["name"] = c.Name, ["email"] = c.Email, ["default_rate"] = c.DefaultRate,
+                ["currency"] = string.IsNullOrEmpty(c.Currency) ? State.Data.Settings.CurrencyCode : c.Currency, ["archived"] = c.Archived,
+                ["projects"] = State.Data.Projects.Count(p => p.ClientId == c.Id)
+            });
+        return Json($"{rows.Count} client(s).", new JsonObject { ["clients"] = rows });
+    }
+
+    static ToolOutcome ListProjects(JsonObject a)
+    {
+        if (!TryBool(a, "include_archived", false, out var all, out var err)) return ToolOutcome.Fail(err!);
+        var rows = new JsonArray();
+        foreach (var p in State.Data.Projects.Where(p => all || !p.Archived).OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase)) rows.Add(ProjectRow(p));
+        return Json($"{rows.Count} project(s).", new JsonObject { ["projects"] = rows });
+    }
+
+    static ToolOutcome GetProject(JsonObject a)
+    {
+        if (!TryStr(a, "id", out var id, out var err) || !TryStr(a, "name", out var name, out err) || !TryStr(a, "client", out var client, out err)) return ToolOutcome.Fail(err!);
+        var key = string.IsNullOrWhiteSpace(id) ? name : id;
+        if (string.IsNullOrWhiteSpace(key)) return ToolOutcome.Fail("Give the project's id or name.");
+        var p = FindProject(key!, client, out err);
+        if (p == null) return ToolOutcome.Fail(err!);
+        var row = ProjectRow(p);
+        row["client_email"] = State.ClientOf(p)?.Email ?? p.ClientEmail;
+        row["notes"] = p.Notes;
+        var ms = new JsonArray(); foreach (var m in p.Milestones) ms.Add(MilestoneJson(m));
+        row["milestones"] = ms;
+        return Json($"Project “{p.Name}”.", row);
+    }
+
+    static ToolOutcome ListUnbilled()
+    {
+        var rows = new JsonArray();
+        foreach (var p in State.Data.Projects.Where(p => !p.Archived))
+        {
+            var ss = State.Data.Sessions.Where(s => s.ProjectId == p.Id && s.InvoiceId == null && s.Billable).ToList();
+            var amount = ss.Sum(State.Earned);
+            if (ss.Count == 0 || amount <= 0) continue;
+            rows.Add(new JsonObject
+            {
+                ["id"] = p.Id, ["project"] = p.Name, ["client"] = State.ClientName(p),
+                ["hours"] = Math.Round(ss.Sum(s => s.DurationMilliseconds) / 3600000m, 2), ["amount"] = amount, ["currency"] = CurrencyOf(p)
+            });
+        }
+        return Json(rows.Count == 0 ? "Nothing is waiting to be invoiced." : $"{rows.Count} project(s) have unbilled time.", new JsonObject { ["projects"] = rows });
+    }
+
+    static ToolOutcome ListInvoices(JsonObject a)
+    {
+        if (!TryStr(a, "status", out var status, out var err)) return ToolOutcome.Fail(err!);
+        status = string.IsNullOrWhiteSpace(status) ? null : status.Trim();
+        var rows = new JsonArray();
+        foreach (var i in State.Data.Invoices.Where(i => status == null || string.Equals(i.Status, status, StringComparison.OrdinalIgnoreCase)).OrderByDescending(i => i.IssuedUtc))
+            rows.Add(new JsonObject
+            {
+                ["number"] = i.Number, ["kind"] = i.Kind, ["client"] = i.ClientName, ["project"] = i.ProjectName, ["status"] = i.Status,
+                ["issued"] = DateStr(State.ToLocal(i.IssuedUtc)), ["due_date"] = DateStr(State.ToLocal(i.DueUtc)),
+                ["total"] = i.GrandTotal, ["balance"] = i.Balance, ["currency"] = i.Currency, ["email"] = i.ClientEmail
+            });
+        return Json($"{rows.Count} invoice(s).", new JsonObject { ["invoices"] = rows });
+    }
+
+    // ---------------- write tools ----------------
+    static Client? FindClient(string name) => State.Data.Clients.FirstOrDefault(c => SameName(c.Name, name));
+
+    static ToolOutcome AddClient(JsonObject a)
+    {
+        if (!TryStr(a, "name", out var n, out var err) || !TryStr(a, "email", out var e, out err)) return ToolOutcome.Fail(err!);
+        var name = CleanLine(n, MaxName);
+        if (name.Length == 0) return ToolOutcome.Fail("The client needs a name.");
+        var email = CleanLine(e, 254);
+        if (email.Length > 0 && !IsValidEmail(email)) return ToolOutcome.Fail($"“{email}” is not a valid email address.");
+        var existing = FindClient(name);
+        if (existing != null)
+        {
+            bool filled = existing.Email.Length == 0 && email.Length > 0;
+            if (filled) { existing.Email = email; State.Notify(); }
+            return ToolOutcome.Ok($"Client “{existing.Name}” already existed" + (filled ? "; its email was filled in." : "."),
+                new JsonObject { ["id"] = existing.Id, ["name"] = existing.Name, ["email"] = existing.Email, ["already_existed"] = true });
+        }
+        var c = new Client { Name = name, Email = email };
+        State.Data.Clients.Add(c);
+        State.Notify();
+        var o = ToolOutcome.Ok($"Added client “{c.Name}”.", new JsonObject { ["id"] = c.Id, ["name"] = c.Name, ["email"] = c.Email, ["already_existed"] = false });
+        o.ToastKey = ToastClient; o.ToastArg = c.Name;
+        return o;
+    }
+
+    static ToolOutcome AddProject(JsonObject a)
+    {
+        if (!TryStr(a, "name", out var n, out var err) || !TryStr(a, "client", out var cn, out err) || !TryStr(a, "client_email", out var ce, out err)
+            || !TryStr(a, "notes", out var nt, out err) || !TryRate(a, "hourly_rate", out var rate, out err)
+            || !TryDateArg(a, "due_date", out _, out var due, out err) || !TryMilestones(a, "milestones", out var ms, out err)) return ToolOutcome.Fail(err!);
+        var name = CleanLine(n, MaxName);
+        if (name.Length == 0) return ToolOutcome.Fail("The project needs a name.");
+        var clientName = CleanLine(cn, MaxName);
+        if (clientName.Length == 0) return ToolOutcome.Fail("The project needs a client name.");
+        var clientEmail = CleanLine(ce, 254);
+        if (clientEmail.Length > 0 && !IsValidEmail(clientEmail)) return ToolOutcome.Fail($"“{clientEmail}” is not a valid email address.");
+
+        var client = FindClient(clientName);
+        var dup = State.Data.Projects.FirstOrDefault(p => SameName(p.Name, name) && (client != null ? p.ClientId == client.Id || SameName(p.Client, client.Name) : SameName(p.Client, clientName)));
+        if (dup != null)
+            return ToolOutcome.Ok($"Project “{dup.Name}” for “{State.ClientName(dup)}” already existed, so nothing was added.", ProjectRow(dup).WithFlag("already_existed", true));
+
+        // everything is valid: only now change anything
+        bool newClient = client == null;
+        if (client == null) { client = new Client { Name = clientName, Email = clientEmail }; State.Data.Clients.Add(client); }
+        else if (client.Email.Length == 0 && clientEmail.Length > 0) client.Email = clientEmail;
+        var p = new Project
+        {
+            Name = name, Client = client.Name, ClientId = client.Id, ClientEmail = client.Email, ClientAddress = client.Address,
+            HourlyRate = rate ?? client.DefaultRate ?? 0m, DueDate = due, Notes = CleanText(nt, MaxNotes), Color = "blue", Billable = true, BudgetType = "None"
+        };
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var m in ms) if (seen.Add(m.Title)) p.Milestones.Add(new Milestone { Title = m.Title, DueDate = m.Due });
+        State.Data.Projects.Add(p);
+        State.Notify();
+        var o = ToolOutcome.Ok($"Added project “{p.Name}” for “{client.Name}”" + (newClient ? " (new client)" : "") + $" with {p.Milestones.Count} milestone(s).",
+            ProjectRow(p).WithFlag("already_existed", false));
+        o.ToastKey = ToastProject; o.ToastArg = p.Name;
+        return o;
+    }
+
+    static ToolOutcome UpdateProject(JsonObject a)
+    {
+        if (!TryStr(a, "project", out var pn, out var err) || !TryStr(a, "client", out var cn, out err) || !TryDateArg(a, "due_date", out var hasDue, out var due, out err)
+            || !TryStr(a, "append_notes", out var an, out err) || !TryRate(a, "hourly_rate", out var rate, out err) || !TryMilestones(a, "add_milestones", out var ms, out err)) return ToolOutcome.Fail(err!);
+        bool hasNotes = a.TryGetPropertyValue("append_notes", out var nn) && nn != null;
+        bool hasMs = a.TryGetPropertyValue("add_milestones", out var mn) && mn != null;
+        if (!hasDue && !hasNotes && rate == null && !hasMs) return ToolOutcome.Fail("Nothing to change. Pass due_date, append_notes, hourly_rate or add_milestones.");
+        var p = FindProject(pn ?? "", cn, out err);
+        if (p == null) return ToolOutcome.Fail(err!);
+
+        var extra = CleanText(an, MaxNotes);
+        string? newNotes = null;
+        if (extra.Length > 0)
+        {
+            newNotes = p.Notes.Trim().Length == 0 ? extra : p.Notes.TrimEnd() + "\n\n" + extra;
+            if (newNotes.Length > MaxNotesTotal) return ToolOutcome.Fail("The project's notes would become too long.");
+        }
+        var fresh = ms.Where(m => !p.Milestones.Any(x => SameName(x.Title, m.Title))).GroupBy(m => m.Title, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
+        if (p.Milestones.Count + fresh.Count > MaxMilestonesPerProject) return ToolOutcome.Fail($"A project can hold at most {MaxMilestonesPerProject} milestones.");
+
+        // validated: apply
+        bool changed = false;
+        if (hasDue && p.DueDate != due) { p.DueDate = due; changed = true; }
+        if (rate != null && p.HourlyRate != rate) { p.HourlyRate = rate.Value; changed = true; }
+        if (newNotes != null) { p.Notes = newNotes; changed = true; }
+        foreach (var m in fresh) { p.Milestones.Add(new Milestone { Title = m.Title, DueDate = m.Due }); changed = true; }
+        if (!changed) return ToolOutcome.Ok($"Project “{p.Name}” already matched; nothing changed.", ProjectRow(p));
+        State.Notify();
+        var o = ToolOutcome.Ok($"Updated project “{p.Name}”" + (ms.Count > fresh.Count ? $" ({ms.Count - fresh.Count} milestone(s) already existed and were skipped)." : "."), ProjectRow(p));
+        o.ToastKey = ToastUpdated; o.ToastArg = p.Name;
+        return o;
+    }
+
+    static ToolOutcome AddMilestone(JsonObject a)
+    {
+        if (!TryStr(a, "project", out var pn, out var err) || !TryStr(a, "client", out var cn, out err) || !TryStr(a, "title", out var tn, out err)
+            || !TryDateArg(a, "due_date", out _, out var due, out err)) return ToolOutcome.Fail(err!);
+        var title = CleanLine(tn, MaxName);
+        if (title.Length == 0) return ToolOutcome.Fail("The milestone needs a title.");
+        var p = FindProject(pn ?? "", cn, out err);
+        if (p == null) return ToolOutcome.Fail(err!);
+        var dup = p.Milestones.FirstOrDefault(m => SameName(m.Title, title) && m.DueDate?.Date == due?.Date);
+        if (dup != null) return ToolOutcome.Ok($"Milestone “{dup.Title}” already existed on “{p.Name}”.", MilestoneJson(dup).WithFlag("already_existed", true));
+        if (p.Milestones.Count >= MaxMilestonesPerProject) return ToolOutcome.Fail($"A project can hold at most {MaxMilestonesPerProject} milestones.");
+        var ms = new Milestone { Title = title, DueDate = due };
+        p.Milestones.Add(ms);
+        State.Notify();
+        var o = ToolOutcome.Ok($"Added milestone “{title}” to “{p.Name}”.", MilestoneJson(ms).WithFlag("already_existed", false));
+        o.ToastKey = ToastUpdated; o.ToastArg = p.Name;
+        return o;
+    }
+
+    static ToolOutcome CompleteMilestone(JsonObject a)
+    {
+        if (!TryStr(a, "project", out var pn, out var err) || !TryStr(a, "client", out var cn, out err) || !TryStr(a, "milestone", out var mn, out err)
+            || !TryBool(a, "done", true, out var done, out err)) return ToolOutcome.Fail(err!);
+        var p = FindProject(pn ?? "", cn, out err);
+        if (p == null) return ToolOutcome.Fail(err!);
+        var key = CleanLine(mn, MaxName);
+        var m = p.Milestones.FirstOrDefault(x => x.Id == key) ?? p.Milestones.FirstOrDefault(x => SameName(x.Title, key));
+        if (m == null || key.Length == 0) return ToolOutcome.Fail($"No milestone “{key}” on “{p.Name}”. Use get_project to see its milestones.");
+        if (m.Done == done) return ToolOutcome.Ok($"Milestone “{m.Title}” was already {(done ? "done" : "open")}.", MilestoneJson(m));
+        Schedule.SetDone(m, done, DateTime.UtcNow);
+        State.Notify();
+        var o = ToolOutcome.Ok($"Milestone “{m.Title}” on “{p.Name}” is now {(done ? "done" : "open")}.", MilestoneJson(m));
+        o.ToastKey = ToastUpdated; o.ToastArg = p.Name;
+        return o;
+    }
+
+    static ToolOutcome CreateInvoice(JsonObject a)
+    {
+        if (!TryStr(a, "project", out var pn, out var err) || !TryStr(a, "client", out var cn, out err)) return ToolOutcome.Fail(err!);
+        var p = FindProject(pn ?? "", cn, out err);
+        if (p == null) return ToolOutcome.Fail(err!);
+        var draft = InvoiceService.Draft(p.Id);
+        if (draft.Invoice.Lines.Count == 0 || draft.Invoice.Total <= 0) return ToolOutcome.Fail($"Nothing unbilled for “{p.Name}”: there is no billable time or expense to put on an invoice.");
+        var inv = InvoiceService.Issue(draft, InvoiceService.DefaultPdfPath(draft.Invoice));
+        var (to, subject, body) = InvoiceEmail.Compose(inv, false, DateTime.UtcNow);
+        var s = new JsonObject
+        {
+            ["number"] = inv.Number, ["total"] = inv.GrandTotal, ["currency"] = inv.Currency, ["client_name"] = inv.ClientName, ["client_email"] = inv.ClientEmail,
+            ["pdf_path"] = inv.FilePath, ["due_date"] = DateStr(State.ToLocal(inv.DueUtc)),
+            ["email"] = new JsonObject { ["to"] = to, ["subject"] = subject, ["body"] = body }
+        };
+        var o = ToolOutcome.Ok($"Created invoice {inv.Number} for {Fmt.Money(inv.GrandTotal, inv.Currency)}. Nothing was emailed: use email_invoice to open a draft for the user to review and send.\n" + s.ToJsonString(), s);
+        o.ToastKey = ToastInvoice; o.ToastArg = inv.Number;
+        return o;
+    }
+
+    static ToolOutcome EmailInvoice(JsonObject a)
+    {
+        if (!TryStr(a, "invoice_number", out var num, out var err)) return ToolOutcome.Fail(err!);
+        var key = CleanLine(num, 100);
+        var inv = State.Data.Invoices.FirstOrDefault(i => string.Equals(i.Number, key, StringComparison.OrdinalIgnoreCase) && i.Status != "Void");
+        if (key.Length == 0 || inv == null)
+            return ToolOutcome.Fail($"No open invoice numbered “{key}”. Use list_invoices to see the numbers (voided invoices cannot be emailed).");
+        var pdf = InvoiceService.EmailPdfPath(inv);
+        try { Directory.CreateDirectory(Path.GetDirectoryName(pdf)!); InvoiceService.WritePdf(inv, pdf); }
+        catch (Exception ex) { return ToolOutcome.Fail("Tempo could not create the PDF: " + ex.Message); }
+        var (to, subject, body) = InvoiceEmail.Compose(inv, false, DateTime.UtcNow);
+        var owner = Mailer.OwnerHandle();   // read on this thread; the compose call runs on another one
+        var task = Task.Run(() => Mailer.Compose(to, subject, body, pdf, owner));
+        bool opened = true;
+        if (task.Wait(5000)) opened = task.Result;   // not finished in time: the compose window is open and waiting for the user
+        string how = "a draft email";
+        if (!opened) { Mailer.Fallback(to, subject, body, pdf); how = "a mailto draft (no attachment: the PDF is shown in its folder to drag in)"; }
+        var s = new JsonObject { ["number"] = inv.Number, ["to"] = to, ["subject"] = subject, ["pdf_path"] = pdf, ["opened_in_mail_app"] = true, ["sent"] = false };
+        return ToolOutcome.Ok($"Opened {how} for invoice {inv.Number}" + (to.Length == 0 ? " (the client has no email address yet)" : $" to {to}") + ". It has NOT been sent: the user must review it and press Send in their mail app.", s);
+    }
+
+    static JsonObject WithFlag(this JsonObject o, string key, bool value) { o[key] = value; return o; }
+}

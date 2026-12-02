@@ -249,6 +249,7 @@ public partial class MainWindow : Window
     }
 
     DateTime lastRecurringCheck = DateTime.MinValue;
+    DateTime lastInbox = DateTime.MinValue;
     void RunRecurring()
     {
         lastRecurringCheck = DateTime.UtcNow;
@@ -371,6 +372,7 @@ public partial class MainWindow : Window
         if ((DateTime.UtcNow - lastRecurringCheck).TotalMinutes >= 60) RunRecurring();
         if (State.Data.Settings.CheckUpdates && (DateTime.UtcNow - lastUpdateCheck).TotalHours >= 4) CheckForUpdate();
         TryApplyPending();
+        if ((DateTime.UtcNow - lastInbox).TotalMilliseconds >= 900) { lastInbox = DateTime.UtcNow; PollAssistantInbox(); }
         if ((DateTime.UtcNow - lastBackupCheck).TotalHours >= 6) { lastBackupCheck = DateTime.UtcNow; BackupService.RunIfDue(); }
         if (DateTime.UtcNow.Second % 15 == 0) CheckReminders();
         if (FocusMode.Tick() is string focusMsg) Notify(focusMsg);
@@ -385,6 +387,13 @@ public partial class MainWindow : Window
             ShowToast("Your timer has been running for over 8 hours. Still working?", true);
         }
         if (!State.Running) longWarned = false;
+    }
+
+    /// <summary>Runs changes an AI assistant (Tempo.exe --mcp) left in the inbox, on the live data, and says what happened.</summary>
+    void PollAssistantInbox()
+    {
+        McpInbox.Process(State.Dir, DateTime.UtcNow, McpTools.Call,
+            o => { if (o.ToastKey != null) State.Toast(Loc.F(o.ToastKey, o.ToastArg ?? "")); });
     }
 
     void UpdateMini()

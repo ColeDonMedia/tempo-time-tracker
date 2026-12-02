@@ -269,6 +269,27 @@ public class SettingsPage : PageBase
         // ---------- Integrations (bring your own key) ----------
         root.Children.Add(IntegrationsUi.SettingsCard(Build, Block, Section));
 
+        // ---------- AI assistants ----------
+        var ai = new StackPanel();
+        ai.Children.Add(Section("AI assistants", "Let an AI assistant such as Claude read your projects, clients and invoices. Tempo itself sends nothing anywhere, but the company behind the assistant will see whatever the assistant reads."));
+        var aiAllow = Ui.Check(McpTools.SwitchLabel, s.AllowAiChanges);
+        aiAllow.Click += (_, _) => { s.AllowAiChanges = aiAllow.IsChecked == true; State.Save(); };
+        ai.Children.Add(aiAllow);
+        ai.Children.Add(Ui.Text("Off by default. Assistants can never delete anything, and an invoice is never emailed unless you press Send yourself in your mail program.", 12, "FaintBrush", wrap: true).WithMargin(26, 2, 0, 12));
+        var exePath = Environment.ProcessPath ?? "";
+        void CopyBlock(string label, string text)
+        {
+            ai.Children.Add(Ui.Text(Loc.T(label), 12, "MutedBrush", FontWeights.SemiBold).WithMargin(0, 6, 0, 4));
+            var box = Ui.Text(text, 12, "TextBrush", wrap: true); box.FontFamily = new System.Windows.Media.FontFamily("Consolas");
+            ai.Children.Add(box);
+            ai.Children.Add(Ui.Btn("Copy", () => { try { System.Windows.Clipboard.SetText(text); State.Toast(Loc.T("Copied")); } catch { } }, "GlassButton").HorizontalLeft().WithMargin(0, 6, 0, 8));
+        }
+        CopyBlock("Claude Code: run this once in a terminal", McpSetup.ClaudeCodeCommand(exePath));
+        CopyBlock("Claude Desktop: add this to claude_desktop_config.json", McpSetup.ClaudeDesktopJson(exePath));
+        ai.Children.Add(Ui.Text("These point at this copy of Tempo. If you move Tempo.exe, copy them again.", 12, "FaintBrush", wrap: true).WithMargin(0, 0, 0, 8));
+        ai.Children.Add(Ui.Btn("Setup guide", () => { try { Process.Start(new ProcessStartInfo(McpSetup.GuideUrl) { UseShellExecute = true }); } catch { } }, "GlassButton").HorizontalLeft());   // fixed https address
+        root.Children.Add(Block(ai));
+
         // ---------- Calendar subscriptions ----------
         var cs = new StackPanel();
         cs.Children.Add(Section("Calendar subscriptions", "Show your meetings on the Day tab so you can turn them into entries. Tempo only reads the calendar, every 30 minutes."));

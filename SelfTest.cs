@@ -7,7 +7,7 @@ namespace Tempo;
 /// Developer check: exercises Tempo's data rules without any UI and writes PASS/FAIL lines to a file.
 /// Run:  Tempo.exe --selftest out.txt   (needs TEMPO_DATA_DIR pointing at a scratch folder)
 /// </summary>
-public static class SelfTest
+public static partial class SelfTest
 {
     static readonly StringBuilder Log = new();
     static int fails;
@@ -214,6 +214,7 @@ public static class SelfTest
         SquareTests();
         ScheduleTests();
         InvoiceServiceTests();
+        McpTests();
     }
 
     // ---------- InvoiceService: the UI-free issue path (also used by headless callers) ----------

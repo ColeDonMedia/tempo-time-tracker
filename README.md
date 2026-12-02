@@ -180,6 +180,10 @@ Every push to `main` that passes the tests publishes a new GitHub release, and T
 
 Use *Settings → About → Report a problem*. It opens a pre-filled GitHub issue with the error log. Your user folder, user name, PC name and sync folder are hidden, and nothing is posted until you submit it.
 
+## AI assistants
+
+Let Claude (or any app that supports MCP) read your projects and invoices, and, only if you switch it on in *Settings → AI assistants*, add projects, clients and milestones or create invoices. It can never delete anything, and invoices are only ever opened as email drafts for you to send. Tempo does not read your email; the assistant uses its own email connection. Step-by-step setup for Claude Desktop, Claude Code and other apps: [docs/ai-assistants.md](docs/ai-assistants.md).
+
 ## Privacy
 
 Tempo works entirely on your computer. Your data lives in `%LOCALAPPDATA%\TempoStudio\tempo-data.json`.

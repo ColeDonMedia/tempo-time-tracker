@@ -116,6 +116,7 @@ public class AppSettings
     public string MemberName { get; set; } = "";             // your name on shared entries
     public List<CalendarFeed> CalendarFeeds { get; set; } = new();
     public bool SquareSandbox { get; set; }                  // the Square token is for Square's test account
+    public bool AllowAiChanges { get; set; }                 // AI assistants (MCP) may add and change data; off until the user ticks it
 }
 
 public class TaxLine

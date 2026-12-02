@@ -34,6 +34,16 @@ public partial class App : Application
         base.OnStartup(e);
         Args = e.Args;
 
+        // AI assistant mode: a headless MCP server on stdin/stdout. No window, tray or update check, and it never takes the single-instance
+        // mutex for its lifetime (the router takes it only while it writes), so it can run next to an open Tempo window.
+        if (Args.Contains("--mcp"))
+        {
+            try { McpServer.Backend = McpRouter.Run; McpServer.RunStdio(); }
+            catch (Exception ex) { Console.Error.WriteLine("tempo mcp stopped: " + ex.Message); }
+            Shutdown();
+            return;
+        }
+
         // One window at a time: two instances would overwrite each other's data file.
         // After an update the old process is still shutting down: wait for it to let go of the mutex.
         bool first;

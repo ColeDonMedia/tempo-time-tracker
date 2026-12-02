@@ -647,9 +647,8 @@ public class InvoicesPage : PageBase
     {
         // make sure there is an up-to-date PDF to attach
         // always attach a fresh copy written by Tempo into its own folder, never whatever path the record points at
-        var dir = Path.Combine(State.Dir, "invoices");
-        Directory.CreateDirectory(dir);
-        var pdf = Path.Combine(dir, InvoiceService.SafeName($"{inv.Number} {inv.ClientName}") + ".pdf");
+        var pdf = InvoiceService.EmailPdfPath(inv);
+        Directory.CreateDirectory(Path.GetDirectoryName(pdf)!);
         try { InvoiceService.WritePdf(inv, pdf); }
         catch (Exception ex) { State.Toast(Loc.T("Couldn't create the PDF: ") + ex.Message, true); return; }
         if (string.IsNullOrWhiteSpace(inv.ClientEmail)) State.Toast("This client has no email address yet. Add it on the Clients page.", true);

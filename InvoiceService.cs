@@ -150,6 +150,9 @@ public static class InvoiceService
         return inv;
     }
 
+    /// <summary>Where the copy of an invoice that gets attached to an email is written: always Tempo's own invoices folder, never the path the record points at.</summary>
+    public static string EmailPdfPath(Invoice inv) => Path.Combine(State.Dir, "invoices", SafeName($"{inv.Number} {inv.ClientName}") + ".pdf");
+
     /// <summary>Where a headless caller should write the PDF: Tempo's data folder, <c>invoices\&lt;number&gt;.pdf</c>. Never overwrites an existing file.</summary>
     public static string DefaultPdfPath(Invoice inv)
     {
