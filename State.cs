@@ -156,6 +156,8 @@ public static class State
     }
 
     // ---------- timer ----------
+    // Each run (Start/Resume until Pause/Stop) is written as its own time entry while it runs, so entries, projects
+    // and clients show tracked time without stopping, and time after a resume lands on the day it was worked.
     public static bool Running => Data.Timer.RunSinceUtc != null;
     public static bool HasTimer => Running || Data.Timer.AccumulatedMilliseconds > 0;
     public static long ElapsedMs
@@ -169,13 +171,89 @@ public static class State
         }
     }
 
-    public static void StartTimer(string projectId, string task)
+    static Session? LiveSession => Data.Timer.LiveSessionId is string id ? Data.Sessions.FirstOrDefault(s => s.Id == id) : null;
+
+    static DateTime lastCheckpointSave;
+
+    /// <summary>Writes the running stretch into its time entry, splitting it at each local midnight. Saves at most every 30 s.</summary>
+    public static void Checkpoint(DateTime nowUtc)
+    {
+        if (Data.Timer.RunSinceUtc is not DateTime r || nowUtc < r) return;
+        bool split = false;
+        for (var midnight = ToUtc(ToLocal(r).Date.AddDays(1)); midnight <= nowUtc; midnight = ToUtc(ToLocal(midnight).Date.AddDays(1)))
+        {
+            CloseRun(midnight);
+            Data.Timer.RunSinceUtc = midnight;
+            split = true;
+        }
+        WriteRun(nowUtc);
+        if (split || (nowUtc - lastCheckpointSave).TotalSeconds >= 30) { lastCheckpointSave = nowUtc; Save(); }
+    }
+
+    /// <summary>Puts the run from RunSinceUtc to <paramref name="endUtc"/> into the live entry, creating it once it is a second long.</summary>
+    static Session? WriteRun(DateTime endUtc)
     {
         var t = Data.Timer;
-        if (!HasTimer) t.StartedAtUtc = DateTime.UtcNow;
+        if (t.RunSinceUtc is not DateTime start) return null;
+        var live = LiveSession;
+        if (t.LiveSessionId != null && (live == null || live.InvoiceId != null))
+        {
+            // The entry was deleted or invoiced meanwhile: leave it alone and carry on in a new entry from now.
+            if (live != null) { t.AccumulatedMilliseconds += live.DurationMilliseconds; t.SavedMilliseconds += live.DurationMilliseconds; }
+            t.RunSinceUtc = start = live?.EndedAtUtc ?? endUtc;
+            t.LiveSessionId = null; live = null;
+        }
+        var ms = Math.Max(0, (long)(endUtc - start).TotalMilliseconds);
+        if (live == null)
+        {
+            var project = Proj(t.ProjectId);
+            if (project == null || ms < 1000) return null;
+            live = new Session
+            {
+                ProjectId = project.Id, Task = t.Task.Trim(), StartedAtUtc = start,
+                HourlyRate = project.HourlyRate, Billable = project.Billable, Source = "timer", Member = Data.Settings.MemberName,
+            };
+            Data.Sessions.Add(live);
+            t.LiveSessionId = live.Id;
+        }
+        else if (ms < 1000)
+        {
+            Data.Sessions.Remove(live);      // the timer's own open entry, cut back to nothing (idle removal)
+            t.LiveSessionId = null;
+            return null;
+        }
+        live.EndedAtUtc = endUtc;
+        live.DurationMilliseconds = ms;
+        return live;
+    }
+
+    /// <summary>Ends the current run at <paramref name="endUtc"/>: its entry is final and its time joins the timer total.</summary>
+    static Session? CloseRun(DateTime endUtc)
+    {
+        var t = Data.Timer;
+        if (t.RunSinceUtc is null) return null;
+        var s = WriteRun(endUtc);
+        if (s != null)
+        {
+            if (t.Task.Trim().Length > 0) s.Task = t.Task.Trim();
+            t.SavedMilliseconds += s.DurationMilliseconds;
+        }
+        t.AccumulatedMilliseconds += Math.Max(0, (long)(endUtc - t.RunSinceUtc.Value).TotalMilliseconds);
+        t.RunSinceUtc = null;
+        t.LiveSessionId = null;
+        return s;
+    }
+
+    public static void StartTimer(string projectId, string task) => StartTimer(projectId, task, DateTime.UtcNow);
+    public static void StartTimer(string projectId, string task, DateTime nowUtc)
+    {
+        var t = Data.Timer;
+        if (Running) CloseRun(nowUtc);
+        if (!HasTimer) { t.StartedAtUtc = nowUtc; t.SavedMilliseconds = 0; }
         t.ProjectId = projectId;
         t.Task = task;
-        t.RunSinceUtc = DateTime.UtcNow;
+        t.RunSinceUtc = nowUtc;
+        t.LiveSessionId = null;
         Notify();
     }
 
@@ -187,63 +265,65 @@ public static class State
         minutesAgo = Math.Clamp(minutesAgo, 0, 24 * 60);
         Data.Timer = new TimerSnapshot
         {
-            ProjectId = projectId, Task = task, StartedAtUtc = now.AddMinutes(-minutesAgo),
-            AccumulatedMilliseconds = minutesAgo * 60_000L, RunSinceUtc = now,
+            ProjectId = projectId, Task = task, StartedAtUtc = now.AddMinutes(-minutesAgo), RunSinceUtc = now.AddMinutes(-minutesAgo),
         };
+        Checkpoint(now);
         Notify();
     }
 
-    public static void PauseTimer()
+    public static void PauseTimer() => PauseTimer(DateTime.UtcNow);
+    public static void PauseTimer(DateTime nowUtc)
     {
-        var t = Data.Timer;
-        if (t.RunSinceUtc is DateTime r)
-        {
-            t.AccumulatedMilliseconds += (long)(DateTime.UtcNow - r).TotalMilliseconds;
-            t.RunSinceUtc = null;
-        }
+        if (Running) { Checkpoint(nowUtc); CloseRun(nowUtc); }
         Notify();
     }
 
     /// <summary>Drop time the user was away. Optionally stop and save the timer at the moment they left.</summary>
-    public static void RemoveIdle(DateTime idleSinceUtc, bool stop)
+    public static void RemoveIdle(DateTime idleSinceUtc, bool stop) => RemoveIdle(idleSinceUtc, stop, DateTime.UtcNow);
+    public static void RemoveIdle(DateTime idleSinceUtc, bool stop, DateTime nowUtc)
     {
-        var t = Data.Timer;
-        if (t.RunSinceUtc is DateTime r)
+        if (Data.Timer.RunSinceUtc is DateTime r)
         {
-            if (idleSinceUtc > r) t.AccumulatedMilliseconds += (long)(idleSinceUtc - r).TotalMilliseconds;
-            t.RunSinceUtc = stop ? null : DateTime.UtcNow;
+            CloseRun(idleSinceUtc > r ? idleSinceUtc : r);
+            if (!stop) Data.Timer.RunSinceUtc = nowUtc;
         }
-        if (stop) StopTimer(); else Notify();
+        if (stop) StopTimer(nowUtc); else Notify();
     }
 
+    /// <summary>Throws away the run in progress. Runs already paused stay saved as time entries.</summary>
     public static void DiscardTimer()
     {
+        if (LiveSession is Session live) Data.Sessions.Remove(live);
         Data.Timer = new TimerSnapshot { ProjectId = Data.Timer.ProjectId };
         Notify();
     }
 
-    public static Session? StopTimer()
+    public static Session? StopTimer() => StopTimer(DateTime.UtcNow);
+    public static Session? StopTimer(DateTime nowUtc)
     {
         var t = Data.Timer;
-        var ms = ElapsedMs;
         var project = Proj(t.ProjectId);
         Session? saved = null;
+        if (Running) { Checkpoint(nowUtc); saved = CloseRun(nowUtc); }
+        // Time counted before entries were written while running (older data): save it the old way, as one entry.
+        var ms = t.AccumulatedMilliseconds - t.SavedMilliseconds;
         if (project != null && ms >= 1000)
         {
-            var end = DateTime.UtcNow;
-            saved = new Session
+            var start = t.StartedAtUtc ?? nowUtc.AddMilliseconds(-ms);
+            var old = new Session
             {
                 ProjectId = project.Id,
                 Task = t.Task.Trim(),
-                StartedAtUtc = t.StartedAtUtc ?? end.AddMilliseconds(-ms),
-                EndedAtUtc = end,
+                StartedAtUtc = start,
+                EndedAtUtc = start.AddMilliseconds(ms),
                 DurationMilliseconds = ms,
                 HourlyRate = project.HourlyRate,
                 Billable = project.Billable,
                 Source = "timer",
                 Member = Data.Settings.MemberName
             };
-            Data.Sessions.Add(saved);
+            Data.Sessions.Add(old);
+            saved ??= old;
         }
         Data.Timer = new TimerSnapshot { ProjectId = t.ProjectId };
         Notify();
@@ -271,7 +351,7 @@ public static class State
     public static long DayMs(DateTime localDay)
     {
         long ms = Data.Sessions.Where(s => ToLocal(s.StartedAtUtc).Date == localDay.Date).Sum(s => s.DurationMilliseconds);
-        if (HasTimer && Data.Timer.StartedAtUtc is DateTime st && ToLocal(st).Date == localDay.Date) ms += ElapsedMs;
+        foreach (var (day, part) in UnsavedParts()) if (day == localDay.Date) ms += part;
         return ms;
     }
     public static long WeekMs(DateTime localDay)
@@ -283,9 +363,24 @@ public static class State
     {
         var ws = WeekStart(localDay); var we = ws.AddDays(7);
         var sum = Data.Sessions.Where(s => { var d = ToLocal(s.StartedAtUtc).Date; return d >= ws && d < we; }).Sum(Billed);
-        if (HasTimer && Data.Timer.StartedAtUtc is DateTime st && ToLocal(st).Date >= ws && ToLocal(st).Date < we && Proj(Data.Timer.ProjectId) is Project { Billable: true } p)
-            sum += Math.Round(ElapsedMs / 3600000m * p.HourlyRate, 2);
+        if (Proj(Data.Timer.ProjectId) is Project { Billable: true } p)
+            foreach (var (day, part) in UnsavedParts()) if (day >= ws && day < we) sum += Math.Round(part / 3600000m * p.HourlyRate, 2);
         return sum;
+    }
+
+    /// <summary>Timer time not in any entry yet, by local day: an older paused timer's total on its start day,
+    /// and the running moments since the last checkpoint on today.</summary>
+    static IEnumerable<(DateTime Day, long Ms)> UnsavedParts()
+    {
+        var t = Data.Timer;
+        var old = t.AccumulatedMilliseconds - t.SavedMilliseconds;
+        if (old > 0 && t.StartedAtUtc is DateTime st) yield return (ToLocal(st).Date, old);
+        if (t.RunSinceUtc is DateTime r)
+        {
+            var now = DateTime.UtcNow;
+            var running = (long)(now - r).TotalMilliseconds - (LiveSession?.DurationMilliseconds ?? 0);
+            if (running > 0) yield return (ToLocal(now).Date, running);
+        }
     }
     public static decimal Unbilled => Data.Sessions.Where(s => s.InvoiceId == null && s.Billable).Sum(Earned);
     public static decimal UnbilledFor(string projectId) => Data.Sessions.Where(s => s.InvoiceId == null && s.Billable && s.ProjectId == projectId).Sum(Earned);

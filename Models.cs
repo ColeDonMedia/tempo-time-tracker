@@ -50,6 +50,10 @@ public class TimerSnapshot
     public long AccumulatedMilliseconds { get; set; }
     public DateTime? RunSinceUtc { get; set; }
     public DateTime? StartedAtUtc { get; set; }
+    /// <summary>The time entry the current run is being written into while it runs.</summary>
+    public string? LiveSessionId { get; set; }
+    /// <summary>Part of AccumulatedMilliseconds already written as time entries (older data: 0, saved on stop).</summary>
+    public long SavedMilliseconds { get; set; }
 }
 
 public class BillingProfile

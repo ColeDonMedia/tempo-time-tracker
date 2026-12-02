@@ -87,6 +87,7 @@ public partial class MainWindow : Window
         ApplyHotkey(false);
         Closing += (_, e) =>
         {
+            State.Checkpoint(DateTime.UtcNow);
             State.Save();
             if (State.Data.Settings.CloseToTray && !tray!.Quitting) { e.Cancel = true; Hide(); return; }
             BackupService.RunNow();
@@ -334,6 +335,7 @@ public partial class MainWindow : Window
 
     void OnTick()
     {
+        State.Checkpoint(DateTime.UtcNow);   // the running timer's entry stays current, so nothing waits for Stop
         current?.Tick();
         UpdateMini();
         tray?.Update();

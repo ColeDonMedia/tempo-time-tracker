@@ -205,6 +205,7 @@ public static class SelfTest
         Updates();
         Hardening();
         TrackingTests();
+        TimerSegmentTests();
         MoneyTests();
         SyncTests();
         PolishTests();
@@ -683,6 +684,65 @@ public static class SelfTest
     }
 
     // ---------- phase 7: timeline, focus, activity ----------
+    // ---------- timer: every run is a real time entry, on the day it was worked ----------
+    static void TimerSegmentTests()
+    {
+        State.Data = new Workspace(); State.Normalize();
+        State.Data.Projects.Add(new Project { Id = "p1", Name = "Site", HourlyRate = 60 });
+        var today = State.TodayLocal; var yesterday = today.AddDays(-1);
+        DateTime At(DateTime day, double hours) => State.ToUtc(day.AddHours(hours));
+        long OnDay(DateTime day) => State.Data.Sessions.Where(s => State.ToLocal(s.StartedAtUtc).Date == day).Sum(s => s.DurationMilliseconds);
+        const long H = 3_600_000;
+
+        // yesterday 10:00-12:00, paused overnight, resumed today 09:00
+        State.StartTimer("p1", "Homepage", At(yesterday, 10));
+        State.Checkpoint(At(yesterday, 11));
+        Check("timer: a running timer shows up as a time entry without stopping", State.Data.Sessions.Count == 1 && State.Data.Sessions[0].DurationMilliseconds == H && State.Running,
+              string.Join(",", State.Data.Sessions.Select(s => s.DurationMilliseconds)));
+        State.PauseTimer(At(yesterday, 12));
+        Check("timer: pausing saves the run as a time entry", State.Data.Sessions.Count == 1 && OnDay(yesterday) == 2 * H && !State.Running && State.HasTimer && State.Data.Sessions[0].Task == "Homepage",
+              OnDay(yesterday).ToString());
+        State.StartTimer("p1", "Homepage", At(today, 9));
+        State.Checkpoint(At(today, 10));
+        Check("timer: time after resuming lands on the day it was worked", OnDay(yesterday) == 2 * H && OnDay(today) == H && State.Data.Sessions.Count == 2,
+              $"{OnDay(yesterday)} / {OnDay(today)}");
+        Check("timer: project totals include the running timer", State.Data.Sessions.Where(s => s.ProjectId == "p1").Sum(s => s.DurationMilliseconds) == 3 * H);
+        var saved = State.StopTimer(At(today, 10.5));
+        Check("timer: stop closes the open entry without adding the whole run again", saved != null && State.Data.Sessions.Count == 2 && OnDay(yesterday) == 2 * H && OnDay(today) == 1.5 * H && !State.HasTimer,
+              $"{State.Data.Sessions.Count}: {OnDay(yesterday)} / {OnDay(today)}");
+
+        // a run across midnight is split at local midnight
+        State.Data.Sessions.Clear();
+        State.StartTimer("p1", "", At(yesterday, 23));
+        State.Checkpoint(At(today, 1));
+        Check("timer: a run past midnight is split at local midnight", OnDay(yesterday) == H && OnDay(today) == H && State.Data.Sessions.Count == 2 && State.Running,
+              $"{OnDay(yesterday)} / {OnDay(today)}");
+        State.StopTimer(At(today, 1));
+
+        // idle time is cut from the open entry
+        State.Data.Sessions.Clear();
+        State.StartTimer("p1", "", At(today, 9));
+        State.Checkpoint(At(today, 10));
+        State.RemoveIdle(At(today, 9.5), false, At(today, 10));
+        Check("timer: removing idle time shortens the open entry", State.Data.Sessions.Count == 1 && OnDay(today) == H / 2 && State.Running, OnDay(today).ToString());
+        State.StopTimer(At(today, 10));
+
+        // older data: a paused timer saved before this version still saves its time on stop
+        State.Data.Sessions.Clear();
+        State.Data.Timer = new TimerSnapshot { ProjectId = "p1", StartedAtUtc = At(yesterday, 10), AccumulatedMilliseconds = 2 * H };
+        State.StopTimer(At(today, 9));
+        Check("timer: an old paused timer still saves its time on stop", State.Data.Sessions.Count == 1 && State.Data.Sessions[0].DurationMilliseconds == 2 * H && OnDay(yesterday) == 2 * H);
+
+        // older data, resumed after updating: the old time stays on its day, the new run on today
+        State.Data.Sessions.Clear();
+        State.Data.Timer = new TimerSnapshot { ProjectId = "p1", StartedAtUtc = At(yesterday, 10), AccumulatedMilliseconds = 2 * H };
+        State.StartTimer("p1", "", At(today, 9));
+        State.Checkpoint(At(today, 10));
+        State.StopTimer(At(today, 10));
+        Check("timer: an old paused timer resumed after updating keeps both parts", State.Data.Sessions.Count == 2 && OnDay(yesterday) == 2 * H && OnDay(today) == H,
+              $"{State.Data.Sessions.Count}: {OnDay(yesterday)} / {OnDay(today)}");
+    }
+
     static void TrackingTests()
     {
         var t0 = new DateTime(2026, 11, 18, 14, 0, 0, DateTimeKind.Utc);
