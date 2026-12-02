@@ -275,19 +275,31 @@ public class SettingsPage : PageBase
         var aiAllow = Ui.Check(McpTools.SwitchLabel, s.AllowAiChanges);
         aiAllow.Click += (_, _) => { s.AllowAiChanges = aiAllow.IsChecked == true; State.Save(); };
         ai.Children.Add(aiAllow);
-        ai.Children.Add(Ui.Text("Off by default. Assistants can never delete anything, and an invoice is never emailed unless you press Send yourself in your mail program.", 12, "FaintBrush", wrap: true).WithMargin(26, 2, 0, 12));
+        System.Windows.Automation.AutomationProperties.SetHelpText(aiAllow, Loc.T("Off by default. Assistants can never delete anything, and an invoice is never emailed unless you press Send yourself in your mail program."));
+        ai.Children.Add(Ui.Text("Off by default. Assistants can never delete anything, and an invoice is never emailed unless you press Send yourself in your mail program.", 12, "MutedBrush", wrap: true).WithMargin(30, 2, 0, 12));
         var exePath = Environment.ProcessPath ?? "";
-        void CopyBlock(string label, string text)
+        void CopyBlock(string label, string text, string copyName)
         {
             ai.Children.Add(Ui.Text(Loc.T(label), 12, "MutedBrush", FontWeights.SemiBold).WithMargin(0, 6, 0, 4));
-            var box = Ui.Text(text, 12, "TextBrush", wrap: true); box.FontFamily = new System.Windows.Media.FontFamily("Consolas");
+            var box = Ui.Input(text);
+            box.IsReadOnly = true; box.TextWrapping = TextWrapping.Wrap; box.FontFamily = new System.Windows.Media.FontFamily("Consolas"); box.FontSize = 12;
+            box.VerticalContentAlignment = VerticalAlignment.Top;
+            System.Windows.Automation.AutomationProperties.SetName(box, Loc.T(label));
             ai.Children.Add(box);
-            ai.Children.Add(Ui.Btn("Copy", () => { try { System.Windows.Clipboard.SetText(text); State.Toast(Loc.T("Copied")); } catch { } }, "GlassButton").HorizontalLeft().WithMargin(0, 6, 0, 8));
+            ai.Children.Add(Ui.Btn("Copy", () =>
+            {
+                try { System.Windows.Clipboard.SetText(text); State.Toast(Loc.T("Copied")); }
+                catch { State.Toast("Couldn't copy. Click the text, press Ctrl+A, then Ctrl+C.", true); }
+            }, "GlassButton", tip: copyName).HorizontalLeft().WithMargin(0, 6, 0, 8));
         }
-        CopyBlock("Claude Code: run this once in a terminal", McpSetup.ClaudeCodeCommand(exePath));
-        CopyBlock("Claude Desktop: add this to claude_desktop_config.json", McpSetup.ClaudeDesktopJson(exePath));
-        ai.Children.Add(Ui.Text("These point at this copy of Tempo. If you move Tempo.exe, copy them again.", 12, "FaintBrush", wrap: true).WithMargin(0, 0, 0, 8));
-        ai.Children.Add(Ui.Btn("Setup guide", () => { try { Process.Start(new ProcessStartInfo(McpSetup.GuideUrl) { UseShellExecute = true }); } catch { } }, "GlassButton").HorizontalLeft());   // fixed https address
+        CopyBlock("Claude Code: run this once in a terminal", McpSetup.ClaudeCodeCommand(exePath), "Copy the Claude Code command");
+        CopyBlock("Claude Desktop: add this to claude_desktop_config.json", McpSetup.ClaudeDesktopJson(exePath), "Copy the Claude Desktop settings");
+        ai.Children.Add(Ui.Text("These point at this copy of Tempo. If you move Tempo.exe, copy them again.", 12, "MutedBrush", wrap: true).WithMargin(0, 0, 0, 8));
+        ai.Children.Add(Ui.Btn("Open the setup guide", () =>
+        {
+            try { Process.Start(new ProcessStartInfo(McpSetup.GuideUrl) { UseShellExecute = true }); }
+            catch { State.Toast(Loc.F("Couldn't open the browser. The guide is at {0}", McpSetup.GuideUrl), true); }
+        }, "GlassButton", Icons.Link).HorizontalLeft());   // fixed https address
         root.Children.Add(Block(ai));
 
         // ---------- Calendar subscriptions ----------
