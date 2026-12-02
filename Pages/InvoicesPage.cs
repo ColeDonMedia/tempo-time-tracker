@@ -249,10 +249,10 @@ public class InvoicesPage : PageBase
         fixedNote.Visibility = fixedWarn.Visibility = Visibility.Collapsed;
         if (IsQuote || fixedRow.Visibility != Visibility.Visible || project.SelectedItem is not Project p) return;
         var billed = InvoiceService.FixedFeeBilled(p);
-        if (billed <= 0) return;
+        bool over = billFixed.IsChecked == true && Ui.TryDec(fixedAmount.Text, out var fa) && billed + Math.Round(fa, 2) > p.BudgetValue;
+        if (billed <= 0 && !over) return;   // a first invoice past the fee still warns: the page has switched the guard off
         var cur = string.IsNullOrEmpty(State.ClientOf(p)?.Currency) ? State.Data.Settings.CurrencyCode : State.ClientOf(p)!.Currency;
         var info = Loc.F("Already billed {0} of {1}", Fmt.Money(billed, cur), Fmt.Money(p.BudgetValue, cur));
-        bool over = billFixed.IsChecked == true && Ui.TryDec(fixedAmount.Text, out var fa) && billed + Math.Round(fa, 2) > p.BudgetValue;
         if (over) { fixedWarn.Text = Loc.F("Already billed {0} of {1}. This invoice goes over the fixed fee.", Fmt.Money(billed, cur), Fmt.Money(p.BudgetValue, cur)); fixedWarn.Visibility = Visibility.Visible; }
         else { fixedNote.Text = info; fixedNote.Visibility = Visibility.Visible; }
     }
