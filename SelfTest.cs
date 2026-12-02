@@ -296,6 +296,44 @@ public static partial class SelfTest
             Check("issuing a quote bumps the quote counter only and links no time", d.QuoteCounter == qc + 1 && d.InvoiceCounter == invCounter && d.Sessions.Where(x => x.ProjectId == "pa").Count(x => x.InvoiceId == null) == 2 && qi.SessionIds.Count == 0);
             Check("quote default validity is the client's terms", Math.Abs((q.Invoice.DueUtc - q.Invoice.IssuedUtc).TotalDays - 30) < 0.01);
 
+            // fixed-fee guard: what is already billed counts against the fee
+            Project FP(string id, decimal fee) { var x = new Project { Id = id, Name = "Flat " + id, Client = "Acme", ClientId = "c1", HourlyRate = 100, BudgetType = "Fixed", BudgetValue = fee }; d.Projects.Add(x); return x; }
+            InvoiceService.Options FO(Project x, decimal? fee) { var o = InvoiceService.Defaults(x); o.FixedFee = fee; return o; }
+            var ff = FP("ff", 1000m);
+            Check("fixed fee: nothing billed yet, the whole fee remains", InvoiceService.FixedFeeBilled(ff) == 0m && InvoiceService.FixedFeeRemaining(ff) == 1000m);
+            InvoiceService.Issue(InvoiceService.Draft("ff"), null);
+            Check("fixed fee: issuing the default draft bills it all", InvoiceService.FixedFeeBilled(ff) == 1000m && InvoiceService.FixedFeeRemaining(ff) == 0m, InvoiceService.FixedFeeBilled(ff).ToString());
+            var ff2 = InvoiceService.Draft("ff");
+            Check("fixed fee: a second default draft does not bill the fee again", ff2.Invoice.Lines.Count == 0 && InvoiceService.Defaults(ff).FixedFee == null, ff2.Invoice.Lines.Count.ToString());
+            var pg = FP("pg", 1000m);
+            InvoiceService.Issue(InvoiceService.Build(pg, FO(pg, 500m)), null);
+            Check("fixed fee: after a 50% deposit the next default draft is the remainder", InvoiceService.FixedFeeRemaining(pg) == 500m && InvoiceService.Defaults(pg).FixedFee == 500m);
+            var rest = InvoiceService.Draft("pg");
+            Check("fixed fee: the remainder draft carries one fee line of 500", rest.Invoice.Lines.Count == 1 && rest.Invoice.Lines[0].Kind == "Fee" && rest.Invoice.Lines[0].Amount == 500m);
+            InvoiceService.Issue(rest, null);
+            Check("fixed fee: deposit plus remainder is the whole fee, nothing left", InvoiceService.FixedFeeBilled(pg) == 1000m && InvoiceService.FixedFeeRemaining(pg) == 0m);
+            var ph = FP("ph", 1000m);
+            InvoiceService.Issue(InvoiceService.Build(ph, FO(ph, 600m)), null);
+            Check("fixed fee: billing past the fee is refused with the amounts in the message",
+                  Throws(() => InvoiceService.Build(ph, FO(ph, 500m))));
+            string overMsg = ""; try { InvoiceService.Build(ph, FO(ph, 500m)); } catch (InvoiceException ex) { overMsg = ex.Message; }
+            Check("fixed fee: the overrun message names the project, the fee and what is billed", overMsg.Contains("Flat ph") && overMsg.Contains("1,100") && overMsg.Contains("1,000") && overMsg.Contains("600"), overMsg);
+            Check("fixed fee: exactly the remainder is fine", !Throws(() => InvoiceService.Build(ph, FO(ph, 400m))));
+            var over = FO(ph, 500m); over.AllowFixedFeeOverrun = true;
+            InvoiceService.Issue(InvoiceService.Build(ph, over), null);
+            Check("fixed fee: a deliberate overrun is allowed, billed exceeds the fee and the remainder is 0 not negative", InvoiceService.FixedFeeBilled(ph) == 1100m && InvoiceService.FixedFeeRemaining(ph) == 0m);
+            var pv = FP("pv", 1000m);
+            var voided = InvoiceService.Issue(InvoiceService.Build(pv, FO(pv, 1000m)), null);
+            voided.Status = "Void";
+            Check("fixed fee: a void invoice no longer counts", InvoiceService.FixedFeeBilled(pv) == 0m && InvoiceService.FixedFeeRemaining(pv) == 1000m && InvoiceService.Defaults(pv).FixedFee == 1000m);
+            d.Invoices.Add(new Invoice { Kind = "Quote", ProjectId = "pv", Number = "QUO-X", Status = "Sent", Lines = { new InvoiceLine { Kind = "Fee", Amount = 700m } } });
+            d.Invoices.Add(new Invoice { Kind = "Invoice", ProjectId = "pv", Number = "T-1", Status = "Issued", Lines = { new InvoiceLine { Kind = "Time", Amount = 300m }, new InvoiceLine { Kind = "Custom", Amount = 200m } } });
+            d.Invoices.Add(new Invoice { Kind = "Invoice", ProjectId = "other", Number = "T-2", Status = "Issued", Lines = { new InvoiceLine { Kind = "Fee", Amount = 900m } } });
+            Check("fixed fee: quotes, time and custom lines and other projects' fees do not count", InvoiceService.FixedFeeBilled(pv) == 0m);
+            d.Invoices.Add(new Invoice { Kind = "Invoice", ProjectId = "pv", Number = "T-3", Status = "Paid", Lines = { new InvoiceLine { Kind = "Fee", Amount = 250m } } });
+            Check("fixed fee: a paid invoice counts", InvoiceService.FixedFeeBilled(pv) == 250m && InvoiceService.FixedFeeRemaining(pv) == 750m);
+            Check("fixed fee: a quote for a fixed project never bills the fee", InvoiceService.Draft("pv", "Quote").Invoice.Lines.Count == 0);
+
             // demo data: same totals as assembling the pieces by hand
             State.Data = new Workspace(); State.Normalize(); DemoData.Seed();
             State.Data.Invoices.Clear();

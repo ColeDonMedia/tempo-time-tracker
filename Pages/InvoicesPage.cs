@@ -25,6 +25,7 @@ public class InvoicesPage : PageBase
     TextBox number = null!, from = null!, to = null!, dueDays = null!, taxLabel = null!, taxPct = null!, discount = null!, po = null!, note = null!, payLink = null!, fixedAmount = null!;
     CheckBox includeTime = null!, includeExpenses = null!, includeTimesheet = null!, billFixed = null!;
     StackPanel previewHost = null!, fixedRow = null!;
+    TextBlock fixedNote = null!, fixedWarn = null!;
     TextBlock err = null!;
     Button export = null!;
     bool building, applying;
@@ -74,6 +75,8 @@ public class InvoicesPage : PageBase
         billFixed = Ui.Check("Bill the fixed fee", false);
         fixedAmount = Ui.Input("", "0");
         fixedRow = new StackPanel { Visibility = Visibility.Collapsed };
+        fixedNote = Ui.Text("", 12, "MutedBrush", null, true); fixedNote.Visibility = Visibility.Collapsed;
+        fixedWarn = Ui.Text("", 12, "WarnBrush", FontWeights.SemiBold, true); fixedWarn.Visibility = Visibility.Collapsed;
         err = Dialogs.ErrorLabel();
         custom.Clear();
 
@@ -87,8 +90,9 @@ public class InvoicesPage : PageBase
             reverseCharge.IsChecked = c?.ReverseCharge == true;
             bool fixedProject = p.BudgetType == "Fixed" && !IsQuote;
             fixedRow.Visibility = fixedProject ? Visibility.Visible : Visibility.Collapsed;
-            fixedAmount.Text = fixedProject ? Fmt.Dec(p.BudgetValue) : "";
-            billFixed.IsChecked = fixedProject;
+            var rest = fixedProject ? InvoiceService.FixedFeeRemaining(p) : 0m;   // what is still unbilled, so a second invoice never repeats the fee
+            fixedAmount.Text = rest > 0 ? Fmt.Dec(rest) : "";
+            billFixed.IsChecked = fixedProject && rest > 0;
             includeTime.IsChecked = !fixedProject;
         }
         ProjectDefaults();
@@ -126,6 +130,8 @@ public class InvoicesPage : PageBase
             billFixed.Margin = new Thickness(0, 0, 0, 8);
             fixedRow.Children.Add(billFixed);
             fixedRow.Children.Add(Ui.Field(Loc.F("FIXED FEE ({0})", d.Settings.CurrencyCode), fixedAmount));
+            fixedNote.Margin = new Thickness(0, -6, 0, 4); fixedWarn.Margin = new Thickness(0, -6, 0, 8);
+            fixedRow.Children.Add(fixedNote); fixedRow.Children.Add(fixedWarn);
             form.Children.Add(fixedRow);
         }
         form.Children.Add(Ui.Text("LINE ITEMS", 12, "MutedBrush", FontWeights.SemiBold).WithMargin(0, 0, 0, 6));
@@ -231,13 +237,29 @@ public class InvoicesPage : PageBase
             DiscountPercent = disc, PoNumber = po.Text, Note = note.Text, PayLink = IsQuote ? "" : payLink.Text, Template = (string)template.SelectedItem!,
             IncludeTime = includeTime.IsChecked == true, IncludeExpenses = includeExpenses.IsChecked == true, IncludeTimesheet = includeTimesheet.IsChecked == true,
             FixedFee = fixedFee, CustomLines = custom,
+            AllowFixedFeeOverrun = true,   // the page warns under the amount instead; only a person sees it, assistants never overrun
         };
         try { return InvoiceService.Build(p, o); }
         catch (InvoiceException ex) { error = ex.Message; return null; }
     }
 
+    /// <summary>Under the fixed-fee amount: what is already billed, and a warning when this invoice would go past the fee.</summary>
+    void UpdateFixedNote()
+    {
+        fixedNote.Visibility = fixedWarn.Visibility = Visibility.Collapsed;
+        if (IsQuote || fixedRow.Visibility != Visibility.Visible || project.SelectedItem is not Project p) return;
+        var billed = InvoiceService.FixedFeeBilled(p);
+        if (billed <= 0) return;
+        var cur = string.IsNullOrEmpty(State.ClientOf(p)?.Currency) ? State.Data.Settings.CurrencyCode : State.ClientOf(p)!.Currency;
+        var info = Loc.F("Already billed {0} of {1}", Fmt.Money(billed, cur), Fmt.Money(p.BudgetValue, cur));
+        bool over = billFixed.IsChecked == true && Ui.TryDec(fixedAmount.Text, out var fa) && billed + Math.Round(fa, 2) > p.BudgetValue;
+        if (over) { fixedWarn.Text = Loc.F("Already billed {0} of {1}. This invoice goes over the fixed fee.", Fmt.Money(billed, cur), Fmt.Money(p.BudgetValue, cur)); fixedWarn.Visibility = Visibility.Visible; }
+        else { fixedNote.Text = info; fixedNote.Visibility = Visibility.Visible; }
+    }
+
     void UpdatePreview()
     {
+        UpdateFixedNote();
         previewHost.Children.Clear();
         var draft = Calc(out var error);
         Dialogs.SetError(err, error);

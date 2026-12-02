@@ -31,8 +31,20 @@ public static class InvoiceService
         public string PoNumber = "", Note = "", PayLink = "", Template = "Classic";
         public bool IncludeTime = true, IncludeExpenses = true, IncludeTimesheet;
         public decimal? FixedFee;                                   // null = no fixed-fee line
+        public string FixedFeeDescription = "";                     // "" = "{project} — Fixed fee"
+        public bool AllowFixedFeeOverrun;                           // a person who saw the warning may bill past the fixed fee; assistants never do
         public List<InvoiceLine> CustomLines = new();
     }
+
+    /// <summary>
+    /// Fixed fee already billed on a project: the "Fee" lines of its invoices that are not void. Quotes never count (they bill nothing),
+    /// and an invoice that was deleted is gone from the list, so it does not count either.
+    /// </summary>
+    public static decimal FixedFeeBilled(Project p) =>
+        State.Data.Invoices.Where(i => i.ProjectId == p.Id && i.Kind != "Quote" && i.Status != "Void").Sum(i => i.Lines.Where(l => l.Kind == "Fee").Sum(l => l.Amount));
+
+    /// <summary>What is left of a project's fixed fee to bill: the fee minus what is billed, never below zero.</summary>
+    public static decimal FixedFeeRemaining(Project p) => Math.Max(0m, p.BudgetValue - FixedFeeBilled(p));
 
     /// <summary>The page's starting values for a project ("All unbilled" range, the client's terms and tax, a fixed fee for fixed-fee projects).</summary>
     public static Options Defaults(Project p, string kind = "Invoice")
@@ -48,7 +60,7 @@ public static class InvoiceService
             DueDays = c?.PaymentTermsDays ?? (quote ? 30 : s.PaymentTermsDays), TaxLabel = s.TaxLabel, TaxPercent = c?.TaxPercent ?? s.DefaultTaxPercent,
             ReverseCharge = c?.ReverseCharge == true, Note = d.Billing.Note, PayLink = SafeOpen.IsPayLink(s.DefaultPayLink) ? s.DefaultPayLink : "",
             Template = s.InvoiceTemplate, IncludeTime = !fixedProject, IncludeExpenses = true,
-            FixedFee = fixedProject ? p.BudgetValue : null,
+            FixedFee = fixedProject && FixedFeeRemaining(p) is > 0m and var rest ? rest : null,
         };
     }
 
@@ -83,7 +95,18 @@ public static class InvoiceService
             if (o.FixedFee is decimal fa)
             {
                 if (fa <= 0) throw new InvoiceException("Enter an amount greater than zero.");
-                lines.Add(new InvoiceLine { Description = $"{p.Name} — {Loc.T("Fixed fee")}", Amount = Math.Round(fa, 2), Kind = "Fee" });
+                fa = Math.Round(fa, 2);
+                if (p.BudgetType == "Fixed" && !o.AllowFixedFeeOverrun)
+                {
+                    var billed = FixedFeeBilled(p);
+                    if (billed + fa > p.BudgetValue)
+                    {
+                        var cur = string.IsNullOrEmpty(client?.Currency) ? s.CurrencyCode : client!.Currency;
+                        throw new InvoiceException(Loc.F("This would bill {0} in fixed fees for “{1}”, more than its fixed fee of {2}. Already billed: {3}.",
+                            Fmt.Money(billed + fa, cur), p.Name, Fmt.Money(p.BudgetValue, cur), Fmt.Money(billed, cur)));
+                    }
+                }
+                lines.Add(new InvoiceLine { Description = string.IsNullOrWhiteSpace(o.FixedFeeDescription) ? $"{p.Name} — {Loc.T("Fixed fee")}" : o.FixedFeeDescription.Trim(), Amount = fa, Kind = "Fee" });
             }
         }
         lines.AddRange(o.CustomLines.Where(l => !string.IsNullOrWhiteSpace(l.Description) || l.Amount != 0).Select(l => new InvoiceLine { Description = l.Description, Hours = l.Hours, Rate = l.Rate, Amount = l.Amount, Kind = "Custom" }));

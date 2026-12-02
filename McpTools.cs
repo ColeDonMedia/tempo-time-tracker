@@ -38,6 +38,7 @@ public static class McpTools
     }
 
     public const string SwitchLabel = "Let AI assistants add and change projects, clients and invoices";
+    const decimal MaxMoney = 10_000_000m;
     const int MaxName = 200, MaxNotes = 4000, MaxNotesTotal = 20000, MaxMilestonesPerCall = 50, MaxMilestonesPerProject = 200;
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
@@ -72,18 +73,19 @@ public static class McpTools
             Obj(new JsonObject { ["status"] = Str("Only invoices with this status: Issued, Paid or Void.") }), false),
         new("add_client", "Add a client (a person or company that is billed). Safe to repeat: a client with the same name (ignoring case) is reused, and a missing email is filled in. Needs the 'AI assistants' switch in Tempo's Settings.",
             Obj(new JsonObject { ["name"] = Str("Client name (max 200 characters)."), ["email"] = Str("Billing email address, if known.") }, "name"), true),
-        new("add_project", "Add a project for a client. The client is created if it does not exist yet. If the same project name already exists for that client nothing is added and the existing one is reported. Everything is checked first, so a bad value creates nothing. Needs the 'AI assistants' switch in Tempo's Settings.",
+        new("add_project", "Add a project for a client. The client is created if it does not exist yet. If the same project name already exists for that client nothing is added and the existing one is reported. For flat-rate (fixed-price) work pass fixed_fee: the project then bills that amount once instead of tracked hours, in one invoice or in parts (see create_invoice). Everything is checked first, so a bad value creates nothing. Needs the 'AI assistants' switch in Tempo's Settings.",
             Obj(new JsonObject
             {
                 ["name"] = Str("Project name (max 200 characters)."),
                 ["client"] = Str("Client name. Created when new."),
                 ["client_email"] = Str("The client's billing email, if known."),
-                ["hourly_rate"] = Num("Hourly rate, 0 to 100000. Defaults to the client's default rate, else 0."),
+                ["hourly_rate"] = Num("Hourly rate, 0 to 100000. Defaults to the client's default rate, else 0. With fixed_fee it is only used to see what the flat fee works out to per hour."),
+                ["fixed_fee"] = Num("Optional flat fee for the whole project, above 0 and at most 10,000,000, in the client's currency. Makes it a fixed-fee project."),
                 ["due_date"] = Str("Project deadline. " + DateHelp),
                 ["notes"] = Str("Context for the user, for example where the work came from (max 4000 characters)."),
                 ["milestones"] = MilestoneItems("Up to 50 milestones, each with a title and an optional due_date.")
             }, "name", "client"), true),
-        new("update_project", "Change an existing project: set or clear its due date, set the hourly rate, ADD notes (existing notes are never overwritten) and add milestones (a milestone whose title already exists is skipped). Needs the 'AI assistants' switch in Tempo's Settings.",
+        new("update_project", "Change an existing project: set or clear its due date, set the hourly rate, ADD notes (existing notes are never overwritten) and add milestones (a milestone whose title already exists is skipped), or set a flat fee with fixed_fee (only for a project with no budget or a fixed fee already; never below what is already billed). Needs the 'AI assistants' switch in Tempo's Settings.",
             Obj(new JsonObject
             {
                 ["project"] = Str("Project id or name."),
@@ -91,6 +93,7 @@ public static class McpTools
                 ["due_date"] = Str("New deadline. " + DateHelp + " An empty string clears it."),
                 ["append_notes"] = Str("Text to add after the existing notes (max 4000 characters)."),
                 ["hourly_rate"] = Num("New hourly rate, 0 to 100000."),
+                ["fixed_fee"] = Num("Set the flat fee, above 0 and at most 10,000,000. Refused when the project has an Hours, Amount or Retainer budget (that is changed in Tempo) or when it is lower than the fixed fee already billed."),
                 ["add_milestones"] = MilestoneItems("Up to 50 milestones to add.")
             }, "project"), true),
         new("add_milestone", "Add one milestone to a project. The same title with the same date is not added twice. Needs the 'AI assistants' switch in Tempo's Settings.",
@@ -105,8 +108,15 @@ public static class McpTools
                 ["project"] = Str("Project id or name."), ["client"] = Str("Client name, only to tell apart projects that share a name."),
                 ["milestone"] = Str("Milestone id or title."), ["done"] = Bool("true (default) to mark done, false to reopen.")
             }, "project", "milestone"), true),
-        new("create_invoice", "Create and issue an invoice for all unbilled billable time (and expenses) of a project, and save its PDF. Returns the invoice number, total, the client's email and a ready-to-send email (to, subject, body) plus the PDF path. Refuses when nothing is unbilled. It does NOT email anything. Needs the 'AI assistants' switch in Tempo's Settings.",
-            Obj(new JsonObject { ["project"] = Str("Project id or name."), ["client"] = Str("Client name, only to tell apart projects that share a name.") }, "project"), true),
+        new("create_invoice", "Create and issue an invoice and save its PDF. Without amount: bills all unbilled billable time and expenses of the project; for a fixed-fee project it bills the fixed fee that is still unbilled (plus unbilled expenses) instead of hours. With amount: bills just that amount as a flat line, for a part of a fixed fee (a deposit, a milestone payment; never more than the fee that remains) or, on any other project, a one-off flat charge that needs a description. With amount, tracked time and expenses are NOT included unless include_time / include_expenses are true. Returns the invoice number, total, the client's email and a ready-to-send email (to, subject, body) plus the PDF file name. Refuses when there is nothing to bill. It does NOT email anything. Needs the 'AI assistants' switch in Tempo's Settings.",
+            Obj(new JsonObject
+            {
+                ["project"] = Str("Project id or name."), ["client"] = Str("Client name, only to tell apart projects that share a name."),
+                ["amount"] = Num("Optional flat amount to bill, above 0 and at most 10,000,000, before tax. On a fixed-fee project it is the part of the fee to bill now; elsewhere it becomes a flat line."),
+                ["description"] = Str("What the flat line is for (max 200 characters). Required when amount is given for a project that has no fixed fee."),
+                ["include_time"] = Bool("Add the project's unbilled billable time. Default true without amount (false for a fixed-fee project), false with amount."),
+                ["include_expenses"] = Bool("Add the project's unbilled billable expenses. Default true without amount, false with amount.")
+            }, "project"), true),
         new("email_invoice", "Open a draft email with the invoice PDF attached in the user's mail app. Tempo never sends it: the user reviews it and presses Send. Needs the 'AI assistants' switch in Tempo's Settings.",
             Obj(new JsonObject { ["invoice_number"] = Str("The invoice number, for example INV-2026-003.") }, "invoice_number"), true),
     };
@@ -229,6 +239,21 @@ public static class McpTools
         err = $"“{key}” must be a number."; return false;
     }
 
+    /// <summary>An optional money argument: absent or null gives null; a number above 0 and at most 10,000,000 (rounded to cents) is accepted.</summary>
+    static bool TryMoney(JsonObject a, string key, out decimal? value, out string? err)
+    {
+        value = null; err = null;
+        if (!a.TryGetPropertyValue(key, out var n) || n == null) return true;
+        decimal r;
+        if (n is JsonValue v && (v.TryGetValue<decimal>(out r) || (v.TryGetValue<double>(out var dbl) && decimal.TryParse(dbl.ToString("R", Inv), NumberStyles.Float, Inv, out r))))
+        {
+            r = Math.Round(r, 2);
+            if (r <= 0 || r > MaxMoney) { err = $"“{key}” must be a number above 0 and at most 10000000."; return false; }
+            value = r; return true;
+        }
+        err = $"“{key}” must be a number."; return false;
+    }
+
     /// <summary>An optional yyyy-mm-dd argument. <paramref name="present"/> says whether it was given; an empty string means "clear" and gives a null date.</summary>
     static bool TryDateArg(JsonObject a, string key, out bool present, out DateTime? value, out string? err)
     {
@@ -297,13 +322,15 @@ public static class McpTools
     static JsonObject ProjectRow(Project p)
     {
         var (done, total) = Schedule.Progress(p);
-        return new JsonObject
+        var row = new JsonObject
         {
             ["id"] = p.Id, ["name"] = p.Name, ["client"] = State.ClientName(p), ["hourly_rate"] = p.HourlyRate,
             ["due_date"] = DateStr(p.DueDate), ["next_deadline"] = DateStr(Schedule.NextDeadline(p)), ["archived"] = p.Archived,
             ["milestones_done"] = done, ["milestones_total"] = total, ["hours_tracked"] = HoursOf(p),
             ["unbilled_amount"] = State.UnbilledFor(p.Id), ["currency"] = CurrencyOf(p)
         };
+        if (p.BudgetType == "Fixed") { row["fixed_fee"] = p.BudgetValue; row["fixed_fee_billed"] = InvoiceService.FixedFeeBilled(p); }
+        return row;
     }
 
     static ToolOutcome Json(string summary, JsonObject structured) => ToolOutcome.Ok(summary + "\n" + structured.ToJsonString(), structured);
@@ -410,7 +437,8 @@ public static class McpTools
     {
         if (!TryStr(a, "name", out var n, out var err) || !TryStr(a, "client", out var cn, out err) || !TryStr(a, "client_email", out var ce, out err)
             || !TryStr(a, "notes", out var nt, out err) || !TryRate(a, "hourly_rate", out var rate, out err)
-            || !TryDateArg(a, "due_date", out _, out var due, out err) || !TryMilestones(a, "milestones", out var ms, out err)) return ToolOutcome.Fail(err!);
+            || !TryDateArg(a, "due_date", out _, out var due, out err) || !TryMilestones(a, "milestones", out var ms, out err)
+            || !TryMoney(a, "fixed_fee", out var fixedFee, out err)) return ToolOutcome.Fail(err!);
         var name = CleanLine(n, MaxName);
         if (name.Length == 0) return ToolOutcome.Fail("The project needs a name.");
         var clientName = CleanLine(cn, MaxName);
@@ -430,7 +458,8 @@ public static class McpTools
         var p = new Project
         {
             Name = name, Client = client.Name, ClientId = client.Id, ClientEmail = client.Email, ClientAddress = client.Address,
-            HourlyRate = rate ?? client.DefaultRate ?? 0m, DueDate = due, Notes = CleanText(nt, MaxNotes), Color = "blue", Billable = true, BudgetType = "None"
+            HourlyRate = rate ?? client.DefaultRate ?? 0m, DueDate = due, Notes = CleanText(nt, MaxNotes), Color = "blue", Billable = true,
+            BudgetType = fixedFee != null ? "Fixed" : "None", BudgetValue = fixedFee ?? 0m
         };
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var m in ms) if (seen.Add(m.Title)) p.Milestones.Add(new Milestone { Title = m.Title, DueDate = m.Due });
@@ -446,12 +475,19 @@ public static class McpTools
     static ToolOutcome UpdateProject(JsonObject a)
     {
         if (!TryStr(a, "project", out var pn, out var err) || !TryStr(a, "client", out var cn, out err) || !TryDateArg(a, "due_date", out var hasDue, out var due, out err)
-            || !TryStr(a, "append_notes", out var an, out err) || !TryRate(a, "hourly_rate", out var rate, out err) || !TryMilestones(a, "add_milestones", out var ms, out err)) return ToolOutcome.Fail(err!);
+            || !TryStr(a, "append_notes", out var an, out err) || !TryRate(a, "hourly_rate", out var rate, out err) || !TryMilestones(a, "add_milestones", out var ms, out err)
+            || !TryMoney(a, "fixed_fee", out var fixedFee, out err)) return ToolOutcome.Fail(err!);
         bool hasNotes = a.TryGetPropertyValue("append_notes", out var nn) && nn != null;
         bool hasMs = a.TryGetPropertyValue("add_milestones", out var mn) && mn != null;
-        if (!hasDue && !hasNotes && rate == null && !hasMs) return ToolOutcome.Fail("Nothing to change. Pass due_date, append_notes, hourly_rate or add_milestones.");
+        if (!hasDue && !hasNotes && rate == null && !hasMs && fixedFee == null) return ToolOutcome.Fail("Nothing to change. Pass due_date, append_notes, hourly_rate, fixed_fee or add_milestones.");
         var p = FindProject(pn ?? "", cn, out err);
         if (p == null) return ToolOutcome.Fail(err!);
+        if (fixedFee != null)
+        {
+            if (p.BudgetType is not ("None" or "" or "Fixed")) return ToolOutcome.Fail($"This project has a {p.BudgetType} budget; change it in Tempo.");
+            var billed = InvoiceService.FixedFeeBilled(p);
+            if (fixedFee < billed) return ToolOutcome.Fail($"“{p.Name}” has already billed {Fmt.Money(billed, CurrencyOf(p))} in fixed fees, so the fixed fee cannot be lowered to {Fmt.Money(fixedFee.Value, CurrencyOf(p))}.");
+        }
 
         var extra = CleanText(an, MaxNotes);
         string? newNotes = null;
@@ -467,6 +503,10 @@ public static class McpTools
         bool changed = false;
         if (hasDue && p.DueDate != due) { p.DueDate = due; changed = true; }
         if (rate != null && p.HourlyRate != rate) { p.HourlyRate = rate.Value; changed = true; }
+        if (fixedFee != null && (p.BudgetType != "Fixed" || p.BudgetValue != fixedFee))
+        {
+            p.BudgetType = "Fixed"; p.BudgetValue = fixedFee.Value; p.AlertedWarn = p.AlertedOver = false; p.AlertPeriodKey = ""; changed = true;
+        }
         if (newNotes != null) { p.Notes = newNotes; changed = true; }
         foreach (var m in fresh) { p.Milestones.Add(new Milestone { Title = m.Title, DueDate = m.Due }); changed = true; }
         if (!changed) return ToolOutcome.Ok($"Project “{p.Name}” already matched; nothing changed.", ProjectRow(p));
@@ -514,11 +554,38 @@ public static class McpTools
 
     static ToolOutcome CreateInvoice(JsonObject a)
     {
-        if (!TryStr(a, "project", out var pn, out var err) || !TryStr(a, "client", out var cn, out err)) return ToolOutcome.Fail(err!);
+        if (!TryStr(a, "project", out var pn, out var err) || !TryStr(a, "client", out var cn, out err) || !TryMoney(a, "amount", out var amount, out err)
+            || !TryStr(a, "description", out var dn, out err)) return ToolOutcome.Fail(err!);
+        bool hasTime = a.TryGetPropertyValue("include_time", out var tn) && tn != null, hasExp = a.TryGetPropertyValue("include_expenses", out var xn) && xn != null;
+        if (!TryBool(a, "include_time", true, out var incTime, out err) || !TryBool(a, "include_expenses", true, out var incExp, out err)) return ToolOutcome.Fail(err!);
         var p = FindProject(pn ?? "", cn, out err);
         if (p == null) return ToolOutcome.Fail(err!);
-        var draft = InvoiceService.Draft(p.Id);
-        if (draft.Invoice.Lines.Count == 0 || draft.Invoice.Total <= 0) return ToolOutcome.Fail($"Nothing unbilled for “{p.Name}”: there is no billable time or expense to put on an invoice.");
+        var desc = CleanLine(dn, MaxName);
+        var opt = InvoiceService.Defaults(p);
+        bool isFixed = p.BudgetType == "Fixed";
+        if (amount != null)
+        {
+            opt.IncludeTime = hasTime && incTime; opt.IncludeExpenses = hasExp && incExp;   // a flat line alone, unless asked otherwise
+            if (isFixed) { opt.FixedFee = amount; opt.FixedFeeDescription = desc; }
+            else
+            {
+                if (desc.Length == 0) return ToolOutcome.Fail("Say what the flat amount is for: pass a description (for example “Logo licence”).");
+                opt.FixedFee = null;
+                opt.CustomLines.Add(new InvoiceLine { Description = desc, Hours = 1, Rate = amount.Value, Amount = amount.Value });
+            }
+        }
+        else
+        {
+            if (hasTime) opt.IncludeTime = incTime;
+            if (hasExp) opt.IncludeExpenses = incExp;
+        }
+        var draft = InvoiceService.Build(p, opt);   // refuses to bill more than a fixed fee (AllowFixedFeeOverrun stays false here)
+        if (draft.Invoice.Lines.Count == 0 || draft.Invoice.Total <= 0)
+        {
+            if (isFixed && amount == null && p.BudgetValue > 0 && InvoiceService.FixedFeeRemaining(p) == 0m)
+                return ToolOutcome.Fail($"Nothing unbilled for “{p.Name}”: the fixed fee of {Fmt.Money(p.BudgetValue, CurrencyOf(p))} is already fully billed, and there are no unbilled expenses.");
+            return ToolOutcome.Fail($"Nothing unbilled for “{p.Name}”: there is no billable time or expense to put on an invoice.");
+        }
         var inv = InvoiceService.Issue(draft, InvoiceService.DefaultPdfPath(draft.Invoice));
         var (to, subject, body) = InvoiceEmail.Compose(inv, false, DateTime.UtcNow);
         var s = new JsonObject

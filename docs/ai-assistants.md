@@ -26,8 +26,8 @@ This guide walks you through letting an AI assistant (Claude Desktop, Claude Cod
 What an assistant **can** do with Tempo:
 
 - Read your clients, projects, milestones, unbilled time and invoices.
-- Add clients and projects, add or complete milestones, and update a project's deadline, rate or notes. *(Only after you switch this on.)*
-- Create an invoice for a project's unbilled time, and open an email draft with the PDF attached. *(Only after you switch this on.)*
+- Add clients and projects, add or complete milestones, and update a project's deadline, rate, flat fee or notes. *(Only after you switch this on.)*
+- Create an invoice for a project's unbilled time, its flat fee (or part of it) or a one-off flat amount, and open an email draft with the PDF attached. *(Only after you switch this on.)*
 
 What an assistant **cannot** do:
 
@@ -208,11 +208,21 @@ With changes switched on, you can ask: *"Invoice the Brand refresh project and o
 
 What happens:
 
-1. The assistant calls **create_invoice**. Tempo issues an invoice for all the unbilled billable time and expenses on that project and saves the PDF. If there is nothing unbilled, it says so and creates nothing.
+1. The assistant calls **create_invoice**. Tempo issues an invoice for all the unbilled billable time and expenses on that project (for a flat-fee project, the part of the fee not yet billed, plus any unbilled expenses) and saves the PDF. If there is nothing to bill, it says so and creates nothing.
 2. The assistant then calls **email_invoice**. Tempo opens a **draft email in your mail program** with the PDF attached and the client's address filled in.
 3. **You review the draft and press Send yourself.** The assistant cannot send it and cannot see whether you did. Nothing is emailed without you.
 
 If your PC has no mail program that Tempo can attach files with, Tempo opens a plain draft instead and shows the PDF in File Explorer so you can drag it in.
+
+### Flat-rate work
+
+For a project you charge a set price for, give it a flat fee: *"Add the project Shop launch for Orbit Labs with a flat fee of 6000."* (or **update_project** with `fixed_fee` on a project that has no budget or already has a fixed fee). Then:
+
+- *"Invoice a 50% deposit on Shop launch."* bills that part of the fee (`amount`). Tempo never bills more than the fee that is left, so the assistant cannot invoice the same fee twice.
+- *"Invoice the rest of Shop launch."* bills whatever remains of the fee, plus unbilled expenses. When the fee is fully billed and nothing else is unbilled, Tempo says so and creates nothing.
+- *"Invoice 250 for the logo licence on Brand refresh."* on a project without a flat fee adds a one-off flat line (`amount` and a `description`, which is required). Tracked time and expenses are **not** included unless you ask for them (`include_time`, `include_expenses`).
+
+The assistant cannot lower a flat fee below what is already billed, and cannot change a project that has an Hours, Amount or Retainer budget (do that in Tempo). `get_project` and `list_projects` show `fixed_fee` and `fixed_fee_billed`. In Tempo's own invoice screen you can still bill past a flat fee on purpose; it warns you first.
 
 ## Safety
 
@@ -244,11 +254,11 @@ If your PC has no mail program that Tempo can attach files with, Tempo opens a p
 | Tool | What it does |
 |---|---|
 | `add_client` | Adds a client. If a client with the same name exists it is reused. |
-| `add_project` | Adds a project (and its client if new) with rate, deadline, notes and up to 50 milestones. Skips duplicates. |
-| `update_project` | Changes the deadline or rate, appends notes, adds milestones. |
+| `add_project` | Adds a project (and its client if new) with rate, optional flat fee (`fixed_fee`), deadline, notes and up to 50 milestones. Skips duplicates. |
+| `update_project` | Changes the deadline or rate, sets a flat fee (`fixed_fee`; never below what is billed, not on Hours/Amount/Retainer budgets), appends notes, adds milestones. |
 | `add_milestone` | Adds one milestone to a project. |
 | `complete_milestone` | Marks a milestone done, or reopens it. |
-| `create_invoice` | Issues an invoice for a project's unbilled time and saves the PDF. |
+| `create_invoice` | Issues an invoice and saves the PDF: a project's unbilled time and expenses, the remaining flat fee, or a flat `amount` (part of a flat fee, or a one-off line with a `description`). Never bills past a flat fee. |
 | `email_invoice` | Opens an email draft with the invoice attached. You press Send. |
 
 There is also one ready-made prompt, **`import_projects_from_email`**, described above.

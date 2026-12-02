@@ -200,6 +200,80 @@ public static partial class SelfTest
             s.AllowAiChanges = true;
             Check("mcp: the emailed PDF path is Tempo's own, inside Dir\\invoices", Path.GetDirectoryName(InvoiceService.EmailPdfPath(made)) == Path.GetFullPath(Path.Combine(State.Dir, "invoices")) && InvoiceService.EmailPdfPath(made).EndsWith(".pdf"));
 
+            // ---------- flat-rate work: fixed fees, partial billing, one-off lines ----------
+            var addFf = Tool("add_project", "{\"name\":\"Flat site\",\"client\":\"Orbit Labs\",\"fixed_fee\":2000,\"hourly_rate\":80}");
+            var flat = State.Data.Projects.FirstOrDefault(x => x.Name == "Flat site");
+            Check("mcp add_project: fixed_fee makes it a Fixed project with that value, the rate is kept", !addFf.IsError && flat != null && flat.BudgetType == "Fixed" && flat.BudgetValue == 2000m && flat.HourlyRate == 80m, addFf.Text);
+            Check("mcp add_project: fixed_fee must be a number above 0 and at most 10,000,000, and a bad value adds nothing",
+                  new[] { "0", "-5", "10000001", "\"abc\"" }.All(v => Tool("add_project", $"{{\"name\":\"Bad fee\",\"client\":\"Orbit Labs\",\"fixed_fee\":{v}}}").IsError) && !State.Data.Projects.Any(x => x.Name == "Bad fee")
+                  && !Tool("add_project", "{\"name\":\"Max fee\",\"client\":\"Orbit Labs\",\"fixed_fee\":10000000}").IsError);
+            var gf = Tool("get_project", "{\"name\":\"Flat site\"}").Structured!;
+            Check("mcp get_project / list_projects: a Fixed project shows fixed_fee and fixed_fee_billed, others do not",
+                  (decimal?)gf["fixed_fee"] == 2000m && (decimal?)gf["fixed_fee_billed"] == 0m
+                  && Tool("list_projects").Structured!["projects"]!.AsArray().First(r => (string?)r!["name"] == "Flat site")!["fixed_fee"] != null
+                  && Tool("get_project", "{\"name\":\"Logo\"}").Structured!["fixed_fee"] == null);
+
+            // update_project fixed_fee
+            var uf = Tool("update_project", "{\"project\":\"Logo\",\"fixed_fee\":750}");
+            Check("mcp update_project: fixed_fee on a project with no budget makes it Fixed", !uf.IsError && logo.BudgetType == "Fixed" && logo.BudgetValue == 750m, uf.Text);
+            var hb = new Project { Name = "Hours budget", Client = "Orbit Labs", BudgetType = "Hours", BudgetValue = 10 }; State.Data.Projects.Add(hb);
+            var rb = new Project { Name = "Retainer one", Client = "Orbit Labs", BudgetType = "Retainer", BudgetValue = 900 }; State.Data.Projects.Add(rb);
+            var ufh = Tool("update_project", "{\"project\":\"Hours budget\",\"fixed_fee\":500}");
+            var ufr = Tool("update_project", "{\"project\":\"Retainer one\",\"fixed_fee\":500}");
+            Check("mcp update_project: refuses to replace an Hours or Retainer budget and changes nothing",
+                  ufh.IsError && ufh.Text.Contains("Hours budget") && ufr.IsError && ufr.Text.Contains("Retainer budget; change it in Tempo")
+                  && hb.BudgetType == "Hours" && hb.BudgetValue == 10m && rb.BudgetType == "Retainer" && rb.BudgetValue == 900m, ufh.Text + "|" + ufr.Text);
+            Check("mcp update_project: fixed_fee 0 or negative is an error", Tool("update_project", "{\"project\":\"Logo\",\"fixed_fee\":0}").IsError && Tool("update_project", "{\"project\":\"Logo\",\"fixed_fee\":-1}").IsError && logo.BudgetValue == 750m);
+
+            // create_invoice on a Fixed project: partial billing, remainder, overrun
+            var inv1 = State.Data.Invoices.Count;
+            var dep = Tool("create_invoice", "{\"project\":\"Flat site\",\"client\":\"Orbit Labs\",\"amount\":500}");
+            var depInv = State.Data.Invoices.LastOrDefault();
+            Check("mcp create_invoice: amount on a Fixed project bills that part as the fixed-fee line (no time)",
+                  !dep.IsError && State.Data.Invoices.Count == inv1 + 1 && depInv!.Lines.Count == 1 && depInv.Lines[0].Kind == "Fee" && depInv.Lines[0].Amount == 500m && depInv.SessionIds.Count == 0 && depInv.Subtotal == 500m, dep.Text);
+            Check("mcp get_project: fixed_fee_billed follows the invoice", (decimal?)Tool("get_project", "{\"name\":\"Flat site\"}").Structured!["fixed_fee_billed"] == 500m);
+            var tooMuch = Tool("create_invoice", "{\"project\":\"Flat site\",\"client\":\"Orbit Labs\",\"amount\":1600}");
+            Check("mcp create_invoice: an amount beyond the remaining fee is refused (never an overrun) and nothing is issued", tooMuch.IsError && tooMuch.Text.Contains("more than its fixed fee") && State.Data.Invoices.Count == inv1 + 1, tooMuch.Text);
+            var restI = Tool("create_invoice", "{\"project\":\"Flat site\",\"client\":\"Orbit Labs\"}");
+            var restInv = State.Data.Invoices.LastOrDefault();
+            Check("mcp create_invoice: no amount on a Fixed project bills the remaining fee", !restI.IsError && restInv!.Lines.Count == 1 && restInv.Lines[0].Kind == "Fee" && restInv.Lines[0].Amount == 1500m, restI.Text);
+            var fullyBilled = Tool("create_invoice", "{\"project\":\"Flat site\",\"client\":\"Orbit Labs\"}");
+            Check("mcp create_invoice: a fully billed fixed fee with nothing else unbilled fails and says so", fullyBilled.IsError && fullyBilled.Text.Contains("already fully billed") && State.Data.Invoices.Count == inv1 + 2, fullyBilled.Text);
+            State.Data.Expenses.Add(new Expense { ProjectId = flat!.Id, Date = State.TodayLocal, Amount = 30m, Billable = true, Description = "Hosting" });
+            var expOnly = Tool("create_invoice", "{\"project\":\"Flat site\",\"client\":\"Orbit Labs\"}");
+            Check("mcp create_invoice: a fully billed project still bills its unbilled expenses", !expOnly.IsError && State.Data.Invoices.Last().Lines.Count == 1 && State.Data.Invoices.Last().Lines[0].Kind == "Expense", expOnly.Text);
+
+            // create_invoice on a non-fixed project: a one-off flat line
+            var hrly = new Project { Name = "Hourly job", Client = "Orbit Labs", ClientId = State.Data.Clients.First(c => c.Name == "Orbit Labs").Id, HourlyRate = 100 }; State.Data.Projects.Add(hrly);
+            var hs = S(hrly.Id, 2, 100, true, 1); State.Data.Sessions.Add(hs);
+            var he = new Expense { ProjectId = hrly.Id, Date = State.TodayLocal, Amount = 40m, Billable = true, Description = "Stock" }; State.Data.Expenses.Add(he);
+            int inv2 = State.Data.Invoices.Count;
+            var noDesc = Tool("create_invoice", "{\"project\":\"Hourly job\",\"client\":\"Orbit Labs\",\"amount\":250}");
+            Check("mcp create_invoice: amount on a non-fixed project needs a description", noDesc.IsError && noDesc.Text.Contains("description") && State.Data.Invoices.Count == inv2, noDesc.Text);
+            var flatLine = Tool("create_invoice", "{\"project\":\"Hourly job\",\"client\":\"Orbit Labs\",\"amount\":250,\"description\":\"  Logo licence\\u0000\\n \"}");
+            var flatInv = State.Data.Invoices.LastOrDefault();
+            Check("mcp create_invoice: amount + description is one cleaned custom line, tracked time and expenses stay unbilled",
+                  !flatLine.IsError && State.Data.Invoices.Count == inv2 + 1 && flatInv!.Lines.Count == 1 && flatInv.Lines[0].Kind == "Custom" && flatInv.Lines[0].Amount == 250m && flatInv.Lines[0].Description == "Logo licence"
+                  && flatInv.Subtotal == 250m && hs.InvoiceId == null && he.InvoiceId == null && flatInv.SessionIds.Count == 0, flatLine.Text);
+            var withTime = Tool("create_invoice", "{\"project\":\"Hourly job\",\"client\":\"Orbit Labs\",\"amount\":100,\"description\":\"Rush fee\",\"include_time\":true}");
+            var wtInv = State.Data.Invoices.LastOrDefault();
+            Check("mcp create_invoice: include_time true adds the tracked time next to the flat line (expenses stay off by default)",
+                  !withTime.IsError && wtInv!.Lines.Count(l => l.Kind == "Custom") == 1 && wtInv.Lines.Count(l => l.Kind == "Time") == 1 && wtInv.Subtotal == 300m && hs.InvoiceId == wtInv.Id && he.InvoiceId == null, withTime.Text);
+            Check("mcp create_invoice: amount must be above 0 and a number",
+                  Tool("create_invoice", "{\"project\":\"Hourly job\",\"client\":\"Orbit Labs\",\"amount\":0,\"description\":\"x\"}").IsError && Tool("create_invoice", "{\"project\":\"Hourly job\",\"client\":\"Orbit Labs\",\"amount\":\"lots\",\"description\":\"x\"}").IsError
+                  && State.Data.Invoices.Count == inv2 + 2);
+            s.AllowAiChanges = false;
+            int inv3 = State.Data.Invoices.Count;
+            Check("mcp: with the switch off create_invoice (amount) and update_project (fixed_fee) are refused and change nothing",
+                  Tool("create_invoice", "{\"project\":\"Hourly job\",\"amount\":10,\"description\":\"x\"}").Text.Contains("Settings") && Tool("update_project", "{\"project\":\"Logo\",\"fixed_fee\":9999}").Text.Contains("Settings")
+                  && State.Data.Invoices.Count == inv3 && logo.BudgetValue == 750m);
+            s.AllowAiChanges = true;
+
+            // update_project below what is billed
+            var ulow = Tool("update_project", "{\"project\":\"Flat site\",\"fixed_fee\":1500}");
+            Check("mcp update_project: a fixed fee below what is already billed is refused and unchanged", ulow.IsError && ulow.Text.Contains("already billed") && flat.BudgetValue == 2000m, ulow.Text);
+            Check("mcp update_project: raising the fixed fee works and re-opens the remainder", !Tool("update_project", "{\"project\":\"Flat site\",\"fixed_fee\":2600}").IsError && flat.BudgetValue == 2600m && InvoiceService.FixedFeeRemaining(flat) == 600m);
+
             // ---------- inbox (a running Tempo window picks up requests) ----------
             var guid = Guid.NewGuid().ToString("N");
             Check("mcp inbox: only <32 hex>.req.json names are requests", McpInbox.IsReqFileName(guid + ".req.json", out var gid) && gid == guid
