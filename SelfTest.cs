@@ -1,3 +1,4 @@
+using System.IO;
 using System.Text;
 
 namespace Tempo;
@@ -212,6 +213,109 @@ public static class SelfTest
         IntegrationTests();
         SquareTests();
         ScheduleTests();
+        InvoiceServiceTests();
+    }
+
+    // ---------- InvoiceService: the UI-free issue path (also used by headless callers) ----------
+    static bool Throws(Action a) { try { a(); return false; } catch (InvoiceException) { return true; } }
+
+    static void InvoiceServiceTests()
+    {
+        var keep = State.Data; var keepLang = Loc.Current;
+        Loc.Set("en");
+        try
+        {
+            State.Data = new Workspace(); State.Normalize();
+            var d = State.Data;
+            d.Settings.CurrencyCode = "USD"; d.Settings.PaymentTermsDays = 14; d.Settings.DefaultTaxPercent = 10m;
+            d.Billing = new BillingProfile { Name = "Studio", Email = "s@x.example", PaymentInstructions = "Bank" };
+            d.Clients.Add(new Client { Id = "c1", Name = "Acme", Email = "ap@acme.example", PaymentTermsDays = 30, TaxPercent = 20m });
+            d.Projects.Add(new Project { Id = "pa", Name = "Alpha", Client = "Acme", ClientId = "c1", HourlyRate = 100 });
+            d.Projects.Add(new Project { Id = "pb", Name = "Beta", HourlyRate = 50 });
+            d.Sessions.Add(S("pa", 2, 100, true, 3)); d.Sessions[^1].Task = "Design";
+            d.Sessions.Add(S("pa", 1, 100, false, 3));                       // non-billable
+            var billed = S("pa", 4, 100, true, 4); billed.InvoiceId = "old"; d.Sessions.Add(billed);   // already invoiced
+            d.Sessions.Add(S("pb", 5, 50, true, 2));                          // other project
+            d.Expenses.Add(new Expense { ProjectId = "pa", Date = State.TodayLocal.AddDays(-3), Amount = 40m, Billable = true, Description = "Stock" });
+            d.Expenses.Add(new Expense { ProjectId = "pa", Date = State.TodayLocal.AddDays(-3), Amount = 15m, Billable = false });
+            d.Expenses.Add(new Expense { ProjectId = "pb", Date = State.TodayLocal.AddDays(-1), Amount = 99m, Billable = true });
+            d.InvoiceNumber = State.NextInvoiceNumber();
+            var firstNo = d.InvoiceNumber;
+
+            var dr = InvoiceService.Draft("pa");
+            Check("service draft: only this project's unbilled billable time and expenses", dr.Sessions.Count == 1 && dr.Sessions[0].ProjectId == "pa" && dr.Sessions[0].Billable && dr.Sessions[0].InvoiceId == null
+                  && dr.Expenses.Count == 1 && dr.Expenses[0].Amount == 40m, dr.Sessions.Count + "/" + dr.Expenses.Count);
+            Check("service draft: client terms, tax, currency and the next number", dr.Invoice.Number == firstNo && dr.Invoice.TaxPercent == 20m && dr.Invoice.Currency == "USD"
+                  && dr.Invoice.ClientName == "Acme" && dr.Invoice.Kind == "Invoice" && dr.Invoice.Status == "Issued"
+                  && Math.Abs((dr.Invoice.DueUtc - dr.Invoice.IssuedUtc).TotalDays - 30) < 0.01, dr.Invoice.Number + " " + dr.Invoice.TaxPercent);
+            Check("service draft: totals add up (2h x 100 + 40 expense, 20% tax)", dr.Invoice.Subtotal == 240m && dr.Invoice.TaxAmount == 48m && dr.Invoice.Total == 288m && dr.Invoice.TotalHours == 2m,
+                  $"{dr.Invoice.Subtotal}/{dr.Invoice.TaxAmount}/{dr.Invoice.Total}");
+            Check("service draft changes nothing until issued", d.Invoices.Count == 0 && d.Sessions.All(x => x.InvoiceId == null || x.InvoiceId == "old") && d.InvoiceCounter == 1);
+
+            // PDF path helper
+            var evil = new Invoice { Number = "..\\..\\evil/INV:1*?" };
+            var pdfPath = InvoiceService.DefaultPdfPath(evil);
+            var invDir = Path.GetFullPath(Path.Combine(State.Dir, "invoices"));
+            Check("default pdf path stays inside Dir\\invoices with a sanitised name",
+                  Path.GetDirectoryName(Path.GetFullPath(pdfPath)) == invDir
+                  && pdfPath.EndsWith(".pdf") && !Path.GetFileName(pdfPath).Contains("..") && Path.GetFileName(pdfPath).IndexOfAny(Path.GetInvalidFileNameChars()) < 0, pdfPath);
+            Check("default pdf path for a plain number", Path.GetFileName(InvoiceService.DefaultPdfPath(new Invoice { Number = "INV-2026-007" })) == "INV-2026-007.pdf");
+            Check("default pdf path survives an empty number", Path.GetFileName(InvoiceService.DefaultPdfPath(new Invoice { Number = " ... " })).Length > 4);
+
+            var inv = InvoiceService.Issue(dr, InvoiceService.DefaultPdfPath(dr.Invoice));
+            Check("issue: invoice is stored, sessions and expenses are linked", d.Invoices.Count == 1 && d.Invoices[0] == inv && dr.Sessions.All(x => x.InvoiceId == inv.Id) && dr.Expenses.All(x => x.InvoiceId == inv.Id)
+                  && inv.SessionIds.Count == 1 && inv.ExpenseIds.Count == 1);
+            Check("issue: pdf written to the default path in Dir\\invoices", File.Exists(inv.FilePath) && Path.GetDirectoryName(Path.GetFullPath(inv.FilePath)) == invDir && new FileInfo(inv.FilePath).Length > 500
+                  && File.ReadAllBytes(inv.FilePath).Take(4).SequenceEqual(new byte[] { 0x25, 0x50, 0x44, 0x46 }), inv.FilePath);
+            Check("issue: counter bumped and the next number is different", d.InvoiceCounter == 2 && d.InvoiceNumber != firstNo && d.Invoices.All(i => i.Number != d.InvoiceNumber), d.InvoiceNumber);
+            Check("issue: other projects' time stays unbilled", d.Sessions.Count(x => x.InvoiceId == null) == 2 && d.Sessions.First(x => x.ProjectId == "pb").InvoiceId == null);
+
+            var again = InvoiceService.Draft("pa");
+            Check("a second draft for the same project is empty", again.Invoice.Lines.Count == 0 && again.Sessions.Count == 0 && again.Expenses.Count == 0, again.Invoice.Lines.Count.ToString());
+            Check("an empty draft is rejected and stores nothing", Throws(() => InvoiceService.Issue(again, null)) && d.Invoices.Count == 1 && d.InvoiceCounter == 2);
+
+            var other = InvoiceService.Draft("pb");
+            Check("second project draft takes the new unique number", other.Invoice.Number == d.InvoiceNumber && other.Invoice.Lines.Count == 2 && other.Invoice.TaxPercent == 10m, other.Invoice.Number);
+            var dupe = InvoiceService.Draft("pb"); dupe.Invoice.Number = inv.Number.ToLowerInvariant();
+            Check("a duplicate number is rejected (case-insensitive) and nothing changes", Throws(() => InvoiceService.Issue(dupe, null)) && d.Invoices.Count == 1 && dupe.Sessions.All(x => x.InvoiceId == null) && d.InvoiceCounter == 2);
+            var blank = InvoiceService.Draft("pb"); blank.Invoice.Number = "  ";
+            Check("a blank number is rejected", Throws(() => InvoiceService.Issue(blank, null)));
+            inv.Status = "Void";
+            var reuse = InvoiceService.Draft("pb"); reuse.Invoice.Number = inv.Number;
+            Check("a void invoice's number can be reused (same rule as the UI)", !Throws(() => InvoiceService.Issue(reuse, null)) && d.Invoices.Count == 2);
+            Check("issue without a pdf path leaves FilePath empty", d.Invoices[1].FilePath == "");
+
+            // quotes: no time linked, own counter
+            d.Sessions.Add(S("pa", 3, 100, true, 1));
+            int invCounter = d.InvoiceCounter, qc = d.QuoteCounter;
+            var q = InvoiceService.Draft("pa", "Quote");
+            Check("quote draft has no auto lines and uses a QUO number", q.Invoice.Kind == "Quote" && q.Invoice.Lines.Count == 0 && q.Sessions.Count == 0 && q.Invoice.Number.StartsWith("QUO-") && q.Invoice.Status == "Sent", q.Invoice.Number);
+            q.Invoice.Lines.Add(new InvoiceLine { Description = "Fixed scope", Hours = 1, Rate = 500m, Amount = 500m, Kind = "Custom" }); InvoiceService.ApplyTotals(q.Invoice);
+            var qi = InvoiceService.Issue(q, null);
+            Check("issuing a quote bumps the quote counter only and links no time", d.QuoteCounter == qc + 1 && d.InvoiceCounter == invCounter && d.Sessions.Where(x => x.ProjectId == "pa").Count(x => x.InvoiceId == null) == 2 && qi.SessionIds.Count == 0);
+            Check("quote default validity is the client's terms", Math.Abs((q.Invoice.DueUtc - q.Invoice.IssuedUtc).TotalDays - 30) < 0.01);
+
+            // demo data: same totals as assembling the pieces by hand
+            State.Data = new Workspace(); State.Normalize(); DemoData.Seed();
+            State.Data.Invoices.Clear();
+            bool allMatch = true; string why = "";
+            foreach (var pr in State.Data.Projects.Where(x => x.BudgetType != "Fixed"))
+            {
+                var dd = InvoiceService.Draft(pr.Id);
+                var from = State.Data.Sessions.Where(x => x.ProjectId == pr.Id && x.InvoiceId == null).Select(x => State.ToLocal(x.StartedAtUtc).Date).DefaultIfEmpty(State.TodayLocal).Min();
+                var (tl2, ss2) = InvoiceService.BuildLines(pr, from, State.TodayLocal, State.Data.Settings.InvoiceGrouping, State.Data.Settings.RoundingMinutes);
+                var (el2, es2) = InvoiceService.ExpenseLines(pr, from, State.TodayLocal);
+                var man = new Invoice { TaxPercent = State.ClientOf(pr)?.TaxPercent ?? State.Data.Settings.DefaultTaxPercent };
+                man.Lines.AddRange(tl2); man.Lines.AddRange(el2); InvoiceService.ApplyTotals(man);
+                if (dd.Invoice.Subtotal != man.Subtotal || dd.Invoice.Total != man.Total || dd.Sessions.Count != ss2.Count || dd.Expenses.Count != es2.Count) { allMatch = false; why += $"{pr.Name}: {dd.Invoice.Total} vs {man.Total}; "; }
+            }
+            Check("demo data: draft totals equal the hand-assembled lines for every hourly project", allMatch && State.Data.Projects.Count > 1, why);
+            var fixedP = State.Data.Projects.First(x => x.BudgetType == "Fixed");
+            var fd = InvoiceService.Draft(fixedP.Id);
+            Check("demo data: a fixed-fee project drafts the fixed fee, not its hours", fd.Invoice.Lines.Count == 1 && fd.Invoice.Lines[0].Kind == "Fee" && fd.Invoice.Lines[0].Amount == fixedP.BudgetValue && fd.Sessions.Count == 0, fd.Invoice.Lines.Count.ToString());
+            Check("a draft for an unknown project is an error", Throws(() => InvoiceService.Draft("nope")));
+        }
+        finally { State.Data = keep; Loc.Set(keepLang); }
     }
 
     // ---------- project due dates, milestones, client card helpers ----------

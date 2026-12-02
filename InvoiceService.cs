@@ -3,8 +3,172 @@ using System.Windows.Media;
 
 namespace Tempo;
 
+public sealed class InvoiceException : Exception { public InvoiceException(string message) : base(message) { } }
+
+public sealed class InvoiceDraft
+{
+    public Invoice Invoice { get; set; } = new();
+    public List<Session> Sessions { get; set; } = new();
+    public List<Expense> Expenses { get; set; } = new();
+}
+
 public static class InvoiceService
 {
+    // ---------------- drafting and issuing (UI-free; the Invoices page and headless callers share this) ----------------
+
+    /// <summary>Everything the draft depends on. <see cref="Defaults"/> gives the values the Invoices page starts with.</summary>
+    public sealed class Options
+    {
+        public string Kind = "Invoice";
+        public string Number = "";
+        public DateTime From, To;
+        public string Grouping = "Task";
+        public int DueDays;
+        public string TaxLabel = "Tax"; public decimal TaxPercent;
+        public string Tax2Label = ""; public decimal Tax2Percent;
+        public bool ReverseCharge;
+        public decimal DiscountPercent;
+        public string PoNumber = "", Note = "", PayLink = "", Template = "Classic";
+        public bool IncludeTime = true, IncludeExpenses = true, IncludeTimesheet;
+        public decimal? FixedFee;                                   // null = no fixed-fee line
+        public List<InvoiceLine> CustomLines = new();
+    }
+
+    /// <summary>The page's starting values for a project ("All unbilled" range, the client's terms and tax, a fixed fee for fixed-fee projects).</summary>
+    public static Options Defaults(Project p, string kind = "Invoice")
+    {
+        var d = State.Data; var s = d.Settings; var c = State.ClientOf(p);
+        bool quote = kind == "Quote";
+        bool fixedProject = p.BudgetType == "Fixed" && !quote;
+        var today = State.TodayLocal;
+        var first = d.Sessions.Where(x => x.ProjectId == p.Id && x.InvoiceId == null).Select(x => State.ToLocal(x.StartedAtUtc).Date).DefaultIfEmpty(today).Min();
+        return new Options
+        {
+            Kind = kind, Number = quote ? NextQuoteNumber() : d.InvoiceNumber, From = first, To = today, Grouping = s.InvoiceGrouping,
+            DueDays = c?.PaymentTermsDays ?? (quote ? 30 : s.PaymentTermsDays), TaxLabel = s.TaxLabel, TaxPercent = c?.TaxPercent ?? s.DefaultTaxPercent,
+            ReverseCharge = c?.ReverseCharge == true, Note = d.Billing.Note, PayLink = SafeOpen.IsPayLink(s.DefaultPayLink) ? s.DefaultPayLink : "",
+            Template = s.InvoiceTemplate, IncludeTime = !fixedProject, IncludeExpenses = true,
+            FixedFee = fixedProject ? p.BudgetValue : null,
+        };
+    }
+
+    /// <summary>The draft invoice for a project with the default options: unbilled billable time and expenses, the client's terms, the next number.</summary>
+    public static InvoiceDraft Draft(string projectId, string kind = "Invoice")
+    {
+        var p = State.Proj(projectId) ?? throw new InvoiceException("Create a project to invoice.");
+        return Build(p, Defaults(p, kind));
+    }
+
+    /// <summary>Builds a draft from explicit options. Changes nothing in the workspace.</summary>
+    public static InvoiceDraft Build(Project p, Options o)
+    {
+        bool quote = o.Kind == "Quote";
+        var d = State.Data; var s = d.Settings; var b = d.Billing;
+        var client = State.ClientOf(p);
+        DateTime f = State.TodayLocal, t = f;
+        if (!quote)
+        {
+            f = o.From; t = o.To;
+            if (t < f) throw new InvoiceException("The end date is before the start date.");
+        }
+        if (o.TaxPercent < 0 || o.TaxPercent > 100 || o.Tax2Percent < 0 || o.Tax2Percent > 100) throw new InvoiceException("Tax % should be between 0 and 100.");
+        if (o.DiscountPercent < 0 || o.DiscountPercent > 100) throw new InvoiceException("Discount % should be between 0 and 100.");
+        if (o.DueDays < 0 || o.DueDays > 365) throw new InvoiceException("Due days should be a number from 0 to 365.");
+
+        var lines = new List<InvoiceLine>(); var sessions = new List<Session>(); var expenses = new List<Expense>();
+        if (!quote)
+        {
+            if (o.IncludeTime) { var (tl, ss) = BuildLines(p, f, t, o.Grouping, s.RoundingMinutes); lines.AddRange(tl); sessions = ss; }
+            if (o.IncludeExpenses) { var (el, es) = ExpenseLines(p, f, t); lines.AddRange(el); expenses = es; }
+            if (o.FixedFee is decimal fa)
+            {
+                if (fa <= 0) throw new InvoiceException("Enter an amount greater than zero.");
+                lines.Add(new InvoiceLine { Description = $"{p.Name} — {Loc.T("Fixed fee")}", Amount = Math.Round(fa, 2), Kind = "Fee" });
+            }
+        }
+        lines.AddRange(o.CustomLines.Where(l => !string.IsNullOrWhiteSpace(l.Description) || l.Amount != 0).Select(l => new InvoiceLine { Description = l.Description, Hours = l.Hours, Rate = l.Rate, Amount = l.Amount, Kind = "Custom" }));
+
+        if (!quote && !SafeOpen.IsPayLink(o.PayLink.Trim())) throw new InvoiceException("Pay links must start with https://");
+        var now = DateTime.UtcNow;
+        var inv = new Invoice
+        {
+            Kind = quote ? "Quote" : "Invoice", Language = Loc.Current, Number = o.Number.Trim(), ProjectId = p.Id, ProjectName = p.Name, ClientId = client?.Id ?? "",
+            ClientName = client?.Name ?? p.Client, ClientEmail = client?.Email ?? p.ClientEmail, ClientAddress = client?.Address ?? p.ClientAddress,
+            PoNumber = o.PoNumber.Trim(), IssuedUtc = now, DueUtc = now.AddDays(o.DueDays), PeriodFrom = f, PeriodTo = t, TimeZoneId = State.Tz.Id,
+            Currency = string.IsNullOrEmpty(client?.Currency) ? s.CurrencyCode : client!.Currency,
+            Lines = lines, DiscountPercent = o.DiscountPercent, TaxLabel = string.IsNullOrWhiteSpace(o.TaxLabel) ? "Tax" : o.TaxLabel.Trim(), TaxPercent = o.TaxPercent,
+            Note = o.Note.Trim(), PaymentInstructions = b.PaymentInstructions, StudioName = b.Name, StudioEmail = b.Email, StudioAddress = b.Address,
+            TaxId = b.TaxId, LogoPath = b.LogoPath, Template = o.Template, PayLink = quote ? "" : o.PayLink.Trim(),
+            SessionIds = sessions.Select(x => x.Id).ToList(), ExpenseIds = expenses.Select(x => x.Id).ToList(),
+            IncludeTimesheet = !quote && o.IncludeTimesheet, Status = quote ? "Sent" : "Issued"
+        };
+        if (inv.IncludeTimesheet) inv.Timesheet = TimesheetLines(sessions);
+        if (o.Tax2Percent > 0)
+            inv.Taxes = new() { new TaxLine { Label = inv.TaxLabel, Percent = o.TaxPercent }, new TaxLine { Label = string.IsNullOrWhiteSpace(o.Tax2Label) ? "Tax" : o.Tax2Label.Trim(), Percent = o.Tax2Percent } };
+        inv.ReverseCharge = o.ReverseCharge;
+        inv.ClientTaxId = client?.TaxId ?? "";
+        ApplyTotals(inv);
+        return new InvoiceDraft { Invoice = inv, Sessions = sessions, Expenses = expenses };
+    }
+
+    /// <summary>Throws an <see cref="InvoiceException"/> (plain-language message) when the draft can't be issued.</summary>
+    public static void Validate(InvoiceDraft draft)
+    {
+        var inv = draft.Invoice;
+        if (inv.Lines.Count == 0) throw new InvoiceException(inv.Kind == "Quote" ? "Add at least one line item." : "Nothing to invoice.");
+        if (string.IsNullOrWhiteSpace(inv.Number)) throw new InvoiceException("Give the invoice a number.");
+        if (State.Data.Invoices.Any(i => i.Number.Equals(inv.Number, StringComparison.OrdinalIgnoreCase) && i.Status != "Void"))
+            throw new InvoiceException(Loc.F("Invoice number {0} is already used.", inv.Number));
+    }
+
+    /// <summary>
+    /// Validates, writes the PDF when <paramref name="pdfPath"/> is given, links the time and expenses to the invoice, stores it,
+    /// bumps the counters and saves. Nothing is changed if validation or the PDF fails. Throws <see cref="InvoiceException"/>.
+    /// </summary>
+    public static Invoice Issue(InvoiceDraft draft, string? pdfPath)
+    {
+        Validate(draft);
+        var inv = draft.Invoice;
+        if (!string.IsNullOrEmpty(pdfPath))
+        {
+            try
+            {
+                var dir = Path.GetDirectoryName(Path.GetFullPath(pdfPath));
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                WritePdf(inv, pdfPath);
+            }
+            catch (Exception ex) { throw new InvoiceException(Loc.T("The invoice could not be saved: ") + ex.Message); }
+            inv.FilePath = pdfPath;
+        }
+        var d = State.Data;
+        foreach (var s in draft.Sessions) s.InvoiceId = inv.Id;
+        foreach (var e in draft.Expenses) e.InvoiceId = inv.Id;
+        d.Invoices.Add(inv);
+        if (inv.Kind == "Quote") d.QuoteCounter = Math.Max(d.QuoteCounter, 1) + 1;
+        else { d.InvoiceCounter = Math.Max(d.InvoiceCounter, 1) + 1; d.InvoiceNumber = State.NextInvoiceNumber(); }
+        State.Notify();
+        return inv;
+    }
+
+    /// <summary>Where a headless caller should write the PDF: Tempo's data folder, <c>invoices\&lt;number&gt;.pdf</c>. Never overwrites an existing file.</summary>
+    public static string DefaultPdfPath(Invoice inv)
+    {
+        var stem = SafeFileStem(inv.Number);
+        var dir = Path.Combine(State.Dir, "invoices");
+        var path = Path.Combine(dir, stem + ".pdf");
+        for (int n = 2; File.Exists(path); n++) path = Path.Combine(dir, $"{stem} ({n}).pdf");
+        return path;
+    }
+
+    /// <summary>A file name stem with no separators, no "..", no invalid characters; never empty.</summary>
+    public static string SafeFileStem(string? s)
+    {
+        s = SafeName(s ?? "");
+        while (s.Contains("..")) s = s.Replace("..", "-");
+        s = s.Trim(' ', '.');
+        return s.Length == 0 ? "invoice" : s.Length > 100 ? s[..100].TrimEnd(' ', '.') : s;
+    }
+
     public static (List<InvoiceLine> Lines, List<Session> Sessions) BuildLines(Project p, DateTime fromLocal, DateTime toLocal, string grouping, int roundMinutes)
     {
         var s0 = State.ToUtc(fromLocal.Date);

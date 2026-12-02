@@ -203,9 +203,7 @@ public class InvoicesPage : PageBase
         applying = false;
     }
 
-    sealed record Draft(Invoice Invoice, List<Session> Sessions, List<Expense> Expenses);
-
-    Draft? Calc(out string? error)
+    InvoiceDraft? Calc(out string? error)
     {
         error = null;
         if (project.SelectedItem is not Project p) { error = "Create a project to invoice."; return null; }
@@ -220,42 +218,22 @@ public class InvoicesPage : PageBase
         if (!Ui.TryDec(discount.Text.Length == 0 ? "0" : discount.Text, out var disc) || disc < 0 || disc > 100) { error = "Discount % should be between 0 and 100."; return null; }
         if (!int.TryParse(dueDays.Text.Length == 0 ? "0" : dueDays.Text, out var due) || due < 0 || due > 365) { error = "Due days should be a number from 0 to 365."; return null; }
 
-        var d = State.Data; var s = d.Settings; var b = d.Billing;
-        var client = State.ClientOf(p);
-        var lines = new List<InvoiceLine>(); var sessions = new List<Session>(); var expenses = new List<Expense>();
-        if (!IsQuote)
+        decimal? fixedFee = null;
+        if (!IsQuote && billFixed.IsChecked == true && fixedRow.Visibility == Visibility.Visible)
         {
-            if (includeTime.IsChecked == true) { var (tl, ss) = InvoiceService.BuildLines(p, f, t, (string)group.SelectedItem!, s.RoundingMinutes); lines.AddRange(tl); sessions = ss; }
-            if (includeExpenses.IsChecked == true) { var (el, es) = InvoiceService.ExpenseLines(p, f, t); lines.AddRange(el); expenses = es; }
-            if (billFixed.IsChecked == true && fixedRow.Visibility == Visibility.Visible)
-            {
-                if (!Ui.TryDec(fixedAmount.Text, out var fa) || fa <= 0) { error = "Enter an amount greater than zero."; return null; }
-                lines.Add(new InvoiceLine { Description = $"{p.Name} — {Loc.T("Fixed fee")}", Amount = Math.Round(fa, 2), Kind = "Fee" });
-            }
+            if (!Ui.TryDec(fixedAmount.Text, out var fa) || fa <= 0) { error = "Enter an amount greater than zero."; return null; }
+            fixedFee = fa;
         }
-        lines.AddRange(custom.Where(l => !string.IsNullOrWhiteSpace(l.Description) || l.Amount != 0).Select(l => new InvoiceLine { Description = l.Description, Hours = l.Hours, Rate = l.Rate, Amount = l.Amount, Kind = "Custom" }));
-
-        if (!IsQuote && !SafeOpen.IsPayLink(payLink.Text.Trim())) { error = "Pay links must start with https://"; return null; }
-        var now = DateTime.UtcNow;
-        var inv = new Invoice
+        var o = new InvoiceService.Options
         {
-            Kind = Kind, Language = Loc.Current, Number = number.Text.Trim(), ProjectId = p.Id, ProjectName = p.Name, ClientId = client?.Id ?? "",
-            ClientName = client?.Name ?? p.Client, ClientEmail = client?.Email ?? p.ClientEmail, ClientAddress = client?.Address ?? p.ClientAddress,
-            PoNumber = po.Text.Trim(), IssuedUtc = now, DueUtc = now.AddDays(due), PeriodFrom = f, PeriodTo = t, TimeZoneId = State.Tz.Id,
-            Currency = string.IsNullOrEmpty(client?.Currency) ? s.CurrencyCode : client!.Currency,
-            Lines = lines, DiscountPercent = disc, TaxLabel = string.IsNullOrWhiteSpace(taxLabel.Text) ? "Tax" : taxLabel.Text.Trim(), TaxPercent = tax,
-            Note = note.Text.Trim(), PaymentInstructions = b.PaymentInstructions, StudioName = b.Name, StudioEmail = b.Email, StudioAddress = b.Address,
-            TaxId = b.TaxId, LogoPath = b.LogoPath, Template = (string)template.SelectedItem!, PayLink = IsQuote ? "" : payLink.Text.Trim(),
-            SessionIds = sessions.Select(x => x.Id).ToList(), ExpenseIds = expenses.Select(x => x.Id).ToList(),
-            IncludeTimesheet = !IsQuote && includeTimesheet.IsChecked == true, Status = IsQuote ? "Sent" : "Issued"
+            Kind = Kind, Number = number.Text, From = f, To = t, Grouping = (string)group.SelectedItem!, DueDays = due,
+            TaxLabel = taxLabel.Text, TaxPercent = tax, Tax2Label = tax2Label.Text, Tax2Percent = tax2, ReverseCharge = reverseCharge.IsChecked == true,
+            DiscountPercent = disc, PoNumber = po.Text, Note = note.Text, PayLink = IsQuote ? "" : payLink.Text, Template = (string)template.SelectedItem!,
+            IncludeTime = includeTime.IsChecked == true, IncludeExpenses = includeExpenses.IsChecked == true, IncludeTimesheet = includeTimesheet.IsChecked == true,
+            FixedFee = fixedFee, CustomLines = custom,
         };
-        if (inv.IncludeTimesheet) inv.Timesheet = InvoiceService.TimesheetLines(sessions);
-        if (tax2 > 0)
-            inv.Taxes = new() { new TaxLine { Label = inv.TaxLabel, Percent = tax }, new TaxLine { Label = string.IsNullOrWhiteSpace(tax2Label.Text) ? "Tax" : tax2Label.Text.Trim(), Percent = tax2 } };
-        inv.ReverseCharge = reverseCharge.IsChecked == true;
-        inv.ClientTaxId = client?.TaxId ?? "";
-        InvoiceService.ApplyTotals(inv);
-        return new Draft(inv, sessions, expenses);
+        try { return InvoiceService.Build(p, o); }
+        catch (InvoiceException ex) { error = ex.Message; return null; }
     }
 
     void UpdatePreview()
@@ -367,9 +345,8 @@ public class InvoicesPage : PageBase
         var draft = Calc(out var error);
         if (draft == null || draft.Invoice.Lines.Count == 0) { Dialogs.SetError(err, error ?? (IsQuote ? "Add at least one line item." : "Nothing to invoice.")); return; }
         var inv = draft.Invoice;
-        if (string.IsNullOrWhiteSpace(inv.Number)) { Dialogs.SetError(err, "Give the invoice a number."); return; }
-        if (State.Data.Invoices.Any(i => i.Number.Equals(inv.Number, StringComparison.OrdinalIgnoreCase) && i.Status != "Void"))
-        { Dialogs.SetError(err, Loc.F("Invoice number {0} is already used.", inv.Number)); return; }
+        try { InvoiceService.Validate(draft); }
+        catch (InvoiceException ex) { Dialogs.SetError(err, ex.Message); return; }
 
         var dlg = new SaveFileDialog
         {
@@ -378,17 +355,9 @@ public class InvoicesPage : PageBase
             InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)
         };
         if (dlg.ShowDialog() != true) return;
-        try { InvoiceService.WritePdf(inv, dlg.FileName); }
-        catch (Exception ex) { State.Toast(Loc.T("The invoice could not be saved: ") + ex.Message, true); return; }
+        try { InvoiceService.Issue(draft, dlg.FileName); }
+        catch (InvoiceException ex) { State.Toast(ex.Message, true); return; }
 
-        inv.FilePath = dlg.FileName;
-        var d = State.Data;
-        foreach (var s in draft.Sessions) s.InvoiceId = inv.Id;
-        foreach (var e in draft.Expenses) e.InvoiceId = inv.Id;
-        d.Invoices.Add(inv);
-        if (IsQuote) d.QuoteCounter = Math.Max(d.QuoteCounter, 1) + 1;
-        else { d.InvoiceCounter = Math.Max(d.InvoiceCounter, 1) + 1; d.InvoiceNumber = State.NextInvoiceNumber(); }
-        State.Notify();
         State.Toast(IsQuote ? Loc.F("Quote {0} exported", inv.Number) : Loc.F("Invoice {0} exported · {1} entries marked as billed", inv.Number, draft.Sessions.Count));
         try { Process.Start(new ProcessStartInfo(dlg.FileName) { UseShellExecute = true }); } catch { }
     }
