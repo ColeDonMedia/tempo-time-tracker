@@ -1087,14 +1087,38 @@ public static partial class SelfTest
         var (pNew, pOld) = UpdateService.PortablePaths(fakeExe);
         Check("portable update: paths sit next to the exe", pNew == fakeExe + ".new" && pOld == fakeExe + ".old");
         System.IO.File.WriteAllText(fakeExe, "old build"); System.IO.File.WriteAllText(pNew, "new build"); System.IO.File.WriteAllText(pOld, "stale");
-        Check("portable update: swap succeeds", UpdateService.SwapPortable(fakeExe, pNew));
+        string FileSha(string p) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.IO.File.ReadAllBytes(p)));
+        var shaNew = FileSha(pNew);
+        Check("portable update: swap succeeds", UpdateService.SwapPortable(fakeExe, pNew, shaNew));
         Check("portable update: new build is in place, old one kept as .old, .new is gone",
             System.IO.File.ReadAllText(fakeExe) == "new build" && System.IO.File.ReadAllText(pOld) == "old build" && !System.IO.File.Exists(pNew));
         UpdateService.CleanupOld(fakeExe);
         Check("portable update: leftover .old is cleaned up at startup", !System.IO.File.Exists(pOld) && System.IO.File.Exists(fakeExe));
-        Check("portable update: swap refuses without a .new file", !UpdateService.SwapPortable(fakeExe, pNew) && System.IO.File.ReadAllText(fakeExe) == "new build");
+        Check("portable update: swap refuses without a .new file", !UpdateService.SwapPortable(fakeExe, pNew, shaNew) && System.IO.File.ReadAllText(fakeExe) == "new build");
         var other = System.IO.Path.Combine(ud, "other.bin"); System.IO.File.WriteAllText(other, "x");
-        Check("portable update: swap only ever uses the three expected names", !UpdateService.SwapPortable(fakeExe, other) && System.IO.File.Exists(other) && System.IO.File.ReadAllText(fakeExe) == "new build");
+        Check("portable update: swap only ever uses the three expected names", !UpdateService.SwapPortable(fakeExe, other, FileSha(other)) && System.IO.File.Exists(other) && System.IO.File.ReadAllText(fakeExe) == "new build");
+
+        // SEC-3: the downloaded file is checked again right before it is applied
+        System.IO.File.WriteAllText(fakeExe, "current"); System.IO.File.WriteAllText(pNew, "good build");
+        var shaGood = FileSha(pNew);
+        Check("update re-verify: an untouched file passes; a changed, missing or unhashed one does not",
+            UpdateService.Reverify(pNew, shaGood) && UpdateService.Reverify(pNew, shaGood.ToLowerInvariant())
+            && !UpdateService.Reverify(pNew, new string('0', 64)) && !UpdateService.Reverify(pNew, null) && !UpdateService.Reverify(pNew, "") && !UpdateService.Reverify(pNew, "xyz")
+            && !UpdateService.Reverify(System.IO.Path.Combine(ud, "missing.bin"), shaGood));
+        System.IO.File.WriteAllText(pNew, "tampered build");
+        Check("update re-verify: a file changed after download is not swapped in, and is discarded",
+            !UpdateService.SwapPortable(fakeExe, pNew, shaGood) && System.IO.File.ReadAllText(fakeExe) == "current" && !System.IO.File.Exists(pNew));
+        var inst = System.IO.Path.Combine(ud, "Tempo-Setup-9.9.9.exe");
+        System.IO.File.WriteAllText(inst, "real installer"); var shaInst = FileSha(inst);
+        System.IO.File.WriteAllText(inst, "evil installer");
+        var keepPending = UpdateService.Pending;
+        var pend = new UpdateService.PendingUpdate("v9.9.9", inst, false, "https://github.com/ColeDonMedia/tempo-time-tracker/releases/tag/v9.9.9", shaInst);
+        UpdateService.Pending = pend;
+        Check("update re-verify: Apply refuses an installer changed after download, discards it and clears Pending",
+            !UpdateService.Apply(pend, false) && !System.IO.File.Exists(inst) && UpdateService.Pending == null);
+        UpdateService.Pending = keepPending;
+        System.IO.File.WriteAllText(inst, "real installer");
+        Check("update re-verify: Apply refuses an update with no recorded hash", !UpdateService.Apply(new UpdateService.PendingUpdate("v9.9.9", inst, false, "u", ""), false) && !System.IO.File.Exists(inst));
         try { System.IO.Directory.Delete(ud, true); } catch { }
 
         Check("single instance: mutex name is stable and case-insensitive", App.MutexName(@"C:\Data\Tempo") == App.MutexName(@"c:\data\TEMPO") && App.MutexName(@"C:\Data\Tempo") == App.MutexName(@"C:\Data\Tempo"));

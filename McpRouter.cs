@@ -16,8 +16,8 @@ public static class McpRouter
         if (TryTake(mutex)) return RunDirect(mutex, tool, args);
 
         string id;
-        try { id = McpInbox.WriteRequest(State.Dir, tool, args); }
-        catch (Exception ex) { return ToolOutcome.Fail("Tempo is running but its inbox could not be used: " + ex.Message); }
+        try { if (!McpInbox.TryWriteRequest(State.Dir, tool, args, out id, out var refusal)) return refusal!; }
+        catch (Exception ex) { return ToolOutcome.Fail("Tempo is running but its inbox could not be used. " + McpTools.SafeMessage(ex)); }
         try
         {
             var until = DateTime.UtcNow.AddMilliseconds(WaitMs);

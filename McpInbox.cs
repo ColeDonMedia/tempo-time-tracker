@@ -57,6 +57,14 @@ public static class McpInbox
         File.Move(tmp, path, true);
     }
 
+    /// <summary>Like <see cref="WriteRequest"/>, but refuses (with an error result) a request bigger than <see cref="MaxRequestBytes"/>.</summary>
+    public static bool TryWriteRequest(string stateDir, string tool, JsonObject args, out string id, out ToolOutcome? refusal)
+    {
+        var json = new JsonObject { ["tool"] = tool, ["args"] = args.DeepClone() }.ToJsonString();
+        if (Encoding.UTF8.GetByteCount(json) > MaxRequestBytes) { id = ""; refusal = ToolOutcome.Fail("Request too large: Tempo accepts at most 256 KB per request."); return false; }
+        refusal = null; id = WriteRequest(stateDir, tool, args); return true;
+    }
+
     /// <summary>Writes a request for the open Tempo window and returns its id.</summary>
     public static string WriteRequest(string stateDir, string tool, JsonObject args)
     {
@@ -133,7 +141,7 @@ public static class McpInbox
                 else
                 {
                     try { outcome = run(tool, args); }
-                    catch (Exception ex) { outcome = ToolOutcome.Fail("Tempo could not do that: " + ex.Message); }
+                    catch (Exception ex) { outcome = ToolOutcome.Fail(McpTools.SafeMessage(ex)); }
                 }
                 WriteResponse(dir, id, outcome);
                 try { File.Delete(f); } catch { }

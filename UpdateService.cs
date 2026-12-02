@@ -133,10 +133,10 @@ public static class UpdateService
         Environment.ProcessPath is string p && p.StartsWith(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Tempo") + System.IO.Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Downloads the release's installer and checks it against the release's SHA256SUMS.txt. Returns the file, or null if
+    /// Downloads the release's installer and checks it against the release's SHA256SUMS.txt. Returns the file and its verified SHA-256, or null if
     /// anything is missing, comes from elsewhere, or doesn't match.
     /// </summary>
-    public static async Task<string?> DownloadInstallerAsync(ReleaseAssets a)
+    public static async Task<(string File, string Sha256)?> DownloadInstallerAsync(ReleaseAssets a)
     {
         if (a.InstallerUrl is not string iu || a.InstallerName is not string name) return null;
         var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "TempoUpdate");
@@ -146,15 +146,15 @@ public static class UpdateService
 
     /// <summary>
     /// Portable copy: downloads Tempo.exe next to the running exe as "Tempo.exe.new", verified against SHA256SUMS.txt (and the
-    /// signature when this copy is signed). Returns the .new path, or null (nothing is left behind on failure).
+    /// signature when this copy is signed). Returns the .new path and its verified SHA-256, or null (nothing is left behind on failure).
     /// </summary>
-    public static async Task<string?> DownloadPortableAsync(ReleaseAssets a, string exePath)
+    public static async Task<(string File, string Sha256)?> DownloadPortableAsync(ReleaseAssets a, string exePath)
     {
         if (a.ExeUrl is not string eu) return null;
         return await DownloadVerifiedAsync(eu, a.SumsUrl, ExeAssetName, PortablePaths(exePath).New);
     }
 
-    static async Task<string?> DownloadVerifiedAsync(string url, string? sumsUrl, string sumsName, string path)
+    static async Task<(string File, string Sha256)?> DownloadVerifiedAsync(string url, string? sumsUrl, string sumsName, string path)
     {
         if (sumsUrl is not string su || !IsTrustedDownload(url) || !IsTrustedDownload(su)) return null;
         try
@@ -181,7 +181,7 @@ public static class UpdateService
                 if (!Convert.ToHexString(hash.GetHashAndReset()).Equals(expected, StringComparison.OrdinalIgnoreCase)) { TryDelete(path); return null; }
             }
             if (!SignatureMatchesRunningApp(path)) { TryDelete(path); return null; }
-            return path;
+            return (path, expected);
         }
         catch { TryDelete(path); return null; }
     }
@@ -197,7 +197,22 @@ public static class UpdateService
         s.CheckUpdates && s.AutoInstallUpdates && !timerRunning && !dialogOpen && (quitting || idleMinutes >= 5);
 
     /// <summary>A verified update waiting for a quiet moment (downloaded in this run).</summary>
-    public sealed record PendingUpdate(string Tag, string File, bool Portable, string ReleaseUrl);
+    public sealed record PendingUpdate(string Tag, string File, bool Portable, string ReleaseUrl, string Sha256);
+
+    /// <summary>Checks the file again right before it is used.</summary>
+    public static bool Reverify(string file, string? expectedSha256)
+    {
+        if (expectedSha256 is not { Length: 64 } || !expectedSha256.All(Uri.IsHexDigit)) return false;
+        try
+        {
+            if (!System.IO.File.Exists(file)) return false;
+            string actual;
+            using (var fs = new System.IO.FileStream(file, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.Read))
+                actual = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(fs));
+            return actual.Equals(expectedSha256, StringComparison.OrdinalIgnoreCase) && SignatureMatchesRunningApp(file);
+        }
+        catch { return false; }
+    }
     public static PendingUpdate? Pending { get; set; }
 
     // ---------------- portable exe swap ----------------
@@ -206,13 +221,14 @@ public static class UpdateService
     public static (string New, string Old) PortablePaths(string exePath) => (exePath + ".new", exePath + ".old");
 
     /// <summary>
-    /// Replaces the exe with the downloaded ".new" file. Windows allows renaming a running exe, so: exe -> ".old", ".new" -> exe.
+    /// Replaces the exe with the downloaded ".new" file, after checking its SHA-256 and signature again. Windows allows renaming a running exe, so: exe -> ".old", ".new" -> exe.
     /// Rolls back if the second step fails. Refuses any file that isn't exactly "&lt;exe&gt;.new".
     /// </summary>
-    public static bool SwapPortable(string exePath, string newPath)
+    public static bool SwapPortable(string exePath, string newPath, string expectedSha256)
     {
         var (n, o) = PortablePaths(exePath);
         if (!string.Equals(newPath, n, StringComparison.OrdinalIgnoreCase) || !System.IO.File.Exists(n) || !System.IO.File.Exists(exePath)) return false;
+        if (!Reverify(n, expectedSha256)) { TryDelete(n); return false; }   // changed since it was downloaded: discard it
         try
         {
             if (System.IO.File.Exists(o)) System.IO.File.Delete(o);
@@ -225,19 +241,20 @@ public static class UpdateService
     }
 
     /// <summary>
-    /// Applies a verified update. Installed: runs the installer silently. Portable: swaps the exe files. With <paramref name="restart"/>
+    /// Applies a verified update (re-checked against its recorded SHA-256 and signature first; a file that changed is deleted). Installed: runs the installer silently. Portable: swaps the exe files. With <paramref name="restart"/>
     /// the new version is started afterwards; otherwise (quitting) it only takes effect at the next launch. False if it couldn't be applied.
     /// </summary>
     public static bool Apply(PendingUpdate p, bool restart)
     {
         try
         {
+            if (!Reverify(p.File, p.Sha256)) { TryDelete(p.File); if (ReferenceEquals(Pending, p)) Pending = null; return false; }   // changed since it was downloaded: discard it
             if (!p.Portable)
             {
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(p.File) { UseShellExecute = true, Arguments = "/SILENT /CLOSEAPPLICATIONS" + (restart ? " /RESTARTAPP=1" : "") });
                 return true;
             }
-            if (Environment.ProcessPath is not string exe || !SwapPortable(exe, p.File)) return false;
+            if (Environment.ProcessPath is not string exe || !SwapPortable(exe, p.File, p.Sha256)) return false;
             if (restart) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false, Arguments = "--after-update", WorkingDirectory = System.IO.Path.GetDirectoryName(exe) ?? "" });
             return true;
         }

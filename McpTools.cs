@@ -27,6 +27,15 @@ public static class McpTools
     public const string ToastClient = "An AI assistant added client “{0}”";
     public const string ToastUpdated = "An AI assistant updated project “{0}”";
     public const string ToastInvoice = "An AI assistant created invoice {0}";
+    public const string ToastEmailSet = "An AI assistant set the email for {0}";
+    public const string ToastProjectEmail = "An AI assistant added project “{0}” and set its client's email";
+
+    /// <summary>What an assistant is told when something unexpected fails: the exception type only (no paths); the full detail goes to stderr.</summary>
+    public static string SafeMessage(Exception ex)
+    {
+        try { Console.Error.WriteLine("tempo mcp: " + ex); } catch { }
+        return "Tempo could not do that (" + ex.GetType().Name + "). The details are in Tempo's own log, not shared with the assistant.";
+    }
 
     public const string SwitchLabel = "Let AI assistants add and change projects, clients and invoices";
     const int MaxName = 200, MaxNotes = 4000, MaxNotesTotal = 20000, MaxMilestonesPerCall = 50, MaxMilestonesPerProject = 200;
@@ -131,7 +140,7 @@ public static class McpTools
             };
         }
         catch (InvoiceException ex) { return ToolOutcome.Fail(ex.Message); }
-        catch (Exception ex) { return ToolOutcome.Fail("Tempo could not do that: " + ex.Message); }
+        catch (Exception ex) { return ToolOutcome.Fail(SafeMessage(ex)); }
     }
 
     // ---------------- cleaning and validation ----------------
@@ -384,8 +393,10 @@ public static class McpTools
         {
             bool filled = existing.Email.Length == 0 && email.Length > 0;
             if (filled) { existing.Email = email; State.Notify(); }
-            return ToolOutcome.Ok($"Client “{existing.Name}” already existed" + (filled ? "; its email was filled in." : "."),
+            var eo = ToolOutcome.Ok($"Client “{existing.Name}” already existed" + (filled ? "; its email was filled in (the user was notified)." : "."),
                 new JsonObject { ["id"] = existing.Id, ["name"] = existing.Name, ["email"] = existing.Email, ["already_existed"] = true });
+            if (filled) { eo.ToastKey = ToastEmailSet; eo.ToastArg = existing.Name; }
+            return eo;
         }
         var c = new Client { Name = name, Email = email };
         State.Data.Clients.Add(c);
@@ -413,9 +424,9 @@ public static class McpTools
             return ToolOutcome.Ok($"Project “{dup.Name}” for “{State.ClientName(dup)}” already existed, so nothing was added.", ProjectRow(dup).WithFlag("already_existed", true));
 
         // everything is valid: only now change anything
-        bool newClient = client == null;
+        bool newClient = client == null, emailSet = false;
         if (client == null) { client = new Client { Name = clientName, Email = clientEmail }; State.Data.Clients.Add(client); }
-        else if (client.Email.Length == 0 && clientEmail.Length > 0) client.Email = clientEmail;
+        else if (client.Email.Length == 0 && clientEmail.Length > 0) { client.Email = clientEmail; emailSet = true; }
         var p = new Project
         {
             Name = name, Client = client.Name, ClientId = client.Id, ClientEmail = client.Email, ClientAddress = client.Address,
@@ -425,9 +436,10 @@ public static class McpTools
         foreach (var m in ms) if (seen.Add(m.Title)) p.Milestones.Add(new Milestone { Title = m.Title, DueDate = m.Due });
         State.Data.Projects.Add(p);
         State.Notify();
-        var o = ToolOutcome.Ok($"Added project “{p.Name}” for “{client.Name}”" + (newClient ? " (new client)" : "") + $" with {p.Milestones.Count} milestone(s).",
+        var o = ToolOutcome.Ok($"Added project “{p.Name}” for “{client.Name}”" + (newClient ? " (new client)" : "") + $" with {p.Milestones.Count} milestone(s)."
+            + (emailSet ? $" The email for the existing client “{client.Name}” was filled in (the user was notified)." : ""),
             ProjectRow(p).WithFlag("already_existed", false));
-        o.ToastKey = ToastProject; o.ToastArg = p.Name;
+        o.ToastKey = emailSet ? ToastProjectEmail : ToastProject; o.ToastArg = p.Name;
         return o;
     }
 
@@ -512,7 +524,7 @@ public static class McpTools
         var s = new JsonObject
         {
             ["number"] = inv.Number, ["total"] = inv.GrandTotal, ["currency"] = inv.Currency, ["client_name"] = inv.ClientName, ["client_email"] = inv.ClientEmail,
-            ["pdf_path"] = inv.FilePath, ["due_date"] = DateStr(State.ToLocal(inv.DueUtc)),
+            ["pdf_file"] = Path.GetFileName(inv.FilePath), ["due_date"] = DateStr(State.ToLocal(inv.DueUtc)),
             ["email"] = new JsonObject { ["to"] = to, ["subject"] = subject, ["body"] = body }
         };
         var o = ToolOutcome.Ok($"Created invoice {inv.Number} for {Fmt.Money(inv.GrandTotal, inv.Currency)}. Nothing was emailed: use email_invoice to open a draft for the user to review and send.\n" + s.ToJsonString(), s);
@@ -529,7 +541,7 @@ public static class McpTools
             return ToolOutcome.Fail($"No open invoice numbered “{key}”. Use list_invoices to see the numbers (voided invoices cannot be emailed).");
         var pdf = InvoiceService.EmailPdfPath(inv);
         try { Directory.CreateDirectory(Path.GetDirectoryName(pdf)!); InvoiceService.WritePdf(inv, pdf); }
-        catch (Exception ex) { return ToolOutcome.Fail("Tempo could not create the PDF: " + ex.Message); }
+        catch (Exception ex) { return ToolOutcome.Fail("Tempo could not create the PDF. " + SafeMessage(ex)); }
         var (to, subject, body) = InvoiceEmail.Compose(inv, false, DateTime.UtcNow);
         var owner = Mailer.OwnerHandle();   // read on this thread; the compose call runs on another one
         var task = Task.Run(() => Mailer.Compose(to, subject, body, pdf, owner));
@@ -537,7 +549,7 @@ public static class McpTools
         if (task.Wait(5000)) opened = task.Result;   // not finished in time: the compose window is open and waiting for the user
         string how = "a draft email";
         if (!opened) { Mailer.Fallback(to, subject, body, pdf); how = "a mailto draft (no attachment: the PDF is shown in its folder to drag in)"; }
-        var s = new JsonObject { ["number"] = inv.Number, ["to"] = to, ["subject"] = subject, ["pdf_path"] = pdf, ["opened_in_mail_app"] = true, ["sent"] = false };
+        var s = new JsonObject { ["number"] = inv.Number, ["to"] = to, ["subject"] = subject, ["pdf_file"] = Path.GetFileName(pdf), ["opened_in_mail_app"] = true, ["sent"] = false };
         return ToolOutcome.Ok($"Opened {how} for invoice {inv.Number}" + (to.Length == 0 ? " (the client has no email address yet)" : $" to {to}") + ". It has NOT been sent: the user must review it and press Send in their mail app.", s);
     }
 

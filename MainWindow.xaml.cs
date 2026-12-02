@@ -134,17 +134,17 @@ public partial class MainWindow : Window
     {
         bool portable = !UpdateService.IsInstalled;
         if (!auto) ShowToast("Downloading the update…");
-        string? file = portable
+        (string File, string Sha256)? got = portable
             ? (Environment.ProcessPath is string exe ? await UpdateService.DownloadPortableAsync(assets, exe) : null)
             : await UpdateService.DownloadInstallerAsync(assets);
-        if (file == null)
+        if (got is not { } dl)
         {
             // Unattended: never open the browser by itself, just offer the release page.
             if (auto) { ShowToastAction(Loc.T("Couldn't update automatically."), Loc.T("View release"), () => OpenRelease(releaseUrl)); return; }
             ShowToast("The update couldn't be downloaded or didn't pass its checksum. Opening the release page instead.", true);
             OpenRelease(releaseUrl); return;
         }
-        UpdateService.Pending = new UpdateService.PendingUpdate(tag, file, portable, releaseUrl);
+        UpdateService.Pending = new UpdateService.PendingUpdate(tag, dl.File, portable, releaseUrl, dl.Sha256);
         if (auto) TryApplyPending(); else ApplyPending();
     }
 

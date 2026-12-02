@@ -74,7 +74,7 @@ public static class McpServer
         catch (Exception ex)
         {
             Console.Error.WriteLine("tempo mcp: " + ex);
-            return Error(id, -32603, "Internal error: " + ex.Message);
+            return Error(id, -32603, "Internal error (" + ex.GetType().Name + ").");
         }
     }
 
@@ -119,7 +119,7 @@ public static class McpServer
         else
         {
             try { o = Backend(name, args); }
-            catch (Exception ex) { Console.Error.WriteLine("tempo mcp: " + ex); o = ToolOutcome.Fail("Tempo could not do that: " + ex.Message); }
+            catch (Exception ex) { o = ToolOutcome.Fail(McpTools.SafeMessage(ex)); }
         }
         var res = new JsonObject
         {
@@ -178,14 +178,45 @@ public static class McpServer
         var utf8 = new UTF8Encoding(false);
         using var input = new StreamReader(Console.OpenStandardInput(), utf8);
         using var output = new StreamWriter(Console.OpenStandardOutput(), utf8) { AutoFlush = true, NewLine = "\n" };
+        Serve(input, output);
+    }
+
+    public const int MaxLineChars = 1_000_000;
+
+    /// <summary>The loop behind <see cref="RunStdio"/>, on any reader/writer so it can be tested.</summary>
+    public static void Serve(TextReader input, TextWriter output, int maxLine = MaxLineChars)
+    {
         string? line;
-        while ((line = input.ReadLine()) != null)
+        while ((line = ReadBoundedLine(input, maxLine, out bool tooLong)) != null)
         {
-            if (line.Trim().Length == 0) continue;
             string? reply;
-            try { reply = Handle(line); }
-            catch (Exception ex) { Console.Error.WriteLine("tempo mcp: " + ex); reply = Error(null, -32603, "Internal error."); }
+            if (tooLong) reply = Error(null, -32600, "Invalid request: the message is too large (limit 1 MB).");
+            else
+            {
+                if (line.Trim().Length == 0) continue;
+                try { reply = Handle(line); }
+                catch (Exception ex) { Console.Error.WriteLine("tempo mcp: " + ex); reply = Error(null, -32603, "Internal error."); }
+            }
             if (reply != null) output.WriteLine(reply);
         }
+    }
+
+    /// <summary>Like ReadLine, but keeps at most <paramref name="max"/> characters in memory: the rest of a longer line is read and thrown away.</summary>
+    static string? ReadBoundedLine(TextReader r, int max, out bool tooLong)
+    {
+        tooLong = false;
+        var sb = new StringBuilder();
+        bool any = false;
+        int c;
+        while ((c = r.Read()) != -1)
+        {
+            any = true;
+            if (c == '\n') break;
+            if (c == '\r') { if (r.Peek() == '\n') r.Read(); break; }
+            if (tooLong) continue;
+            if (sb.Length >= max) { tooLong = true; sb.Clear(); continue; }
+            sb.Append((char)c);
+        }
+        return any ? sb.ToString() : null;
     }
 }

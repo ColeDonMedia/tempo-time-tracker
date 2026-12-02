@@ -58,6 +58,28 @@ public static partial class SelfTest
             var reply = McpServer.Handle("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}")!;
             Check("mcp: every reply is a single line", !reply.Contains('\n') && !reply.Contains('\r'));
 
+            // ---------- SEC-6: one request line is capped; an oversized line is refused and the loop keeps serving ----------
+            const string pingLine = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"ping\"}";
+            var sout = new StringWriter { NewLine = "\n" };
+            McpServer.Serve(new StringReader(new string('x', 300) + "\n" + pingLine + "\n" + new string('y', 150)), sout, 100);
+            var sl = sout.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => JsonNode.Parse(l)!.AsObject()).ToList();
+            Check("mcp stdio: a line over the cap is a -32600 'too large' error with a null id, and the next line is still served",
+                  sl.Count == 3 && (int?)sl[0]["error"]!["code"] == -32600 && sl[0]["id"] == null && ((string?)sl[0]["error"]!["message"] ?? "").Contains("too large")
+                  && (int?)sl[1]["id"] == 7 && sl[1]["result"] != null && (int?)sl[2]["error"]!["code"] == -32600, sout.ToString());
+            var sout2 = new StringWriter { NewLine = "\n" };
+            McpServer.Serve(new StringReader(pingLine + "\n"), sout2, pingLine.Length);
+            Check("mcp stdio: a line exactly at the cap is accepted", sout2.ToString().Contains("\"result\""), sout2.ToString());
+            Check("mcp stdio: the cap is 1 MB", McpServer.MaxLineChars == 1_000_000);
+
+            // ---------- SEC-7: errors do not leak local paths ----------
+            var leaky = new IOException(@"C:\Users\secretname\AppData\Tempo\data.json is locked");
+            var safe = McpTools.SafeMessage(leaky);
+            Check("mcp errors: SafeMessage names the exception type but never the message or path", safe.Contains("IOException") && !safe.Contains("secretname") && !safe.Contains("data.json"), safe);
+            McpServer.Backend = (n, a) => throw leaky;
+            var thrown = Rpc(14, "tools/call", "{\"name\":\"list_clients\"}")["result"]!;
+            McpServer.Backend = (n, a) => McpTools.Call(n, a);
+            Check("mcp errors: a tool that throws gives an isError result without the path", (bool?)thrown["isError"] == true && !((string?)thrown["content"]![0]!["text"] ?? "").Contains("secretname") && ((string?)thrown["content"]![0]!["text"] ?? "").Contains("IOException"));
+
             // ---------- the safety switch ----------
             var s = State.Data.Settings;
             s.AllowAiChanges = false;
@@ -74,6 +96,20 @@ public static partial class SelfTest
             Check("mcp add_client: dedupes case-insensitively and says it already existed", !c2.IsError && State.Data.Clients.Count == 1 && c2.Text.Contains("already existed"), c2.Text);
             Check("mcp add_client: rejects a bad email and an empty name", Tool("add_client", "{\"name\":\"X\",\"email\":\"not an email\"}").IsError && Tool("add_client", "{\"name\":\"  \"}").IsError && State.Data.Clients.Count == 1);
             Check("mcp email validation", McpTools.IsValidEmail("a.b+c@sub.example.com") && !McpTools.IsValidEmail("a@b") && !McpTools.IsValidEmail("a b@c.com") && !McpTools.IsValidEmail("a@c.com\r\nBcc: x@y.com") && !McpTools.IsValidEmail("<a@c.com>"));
+
+            // ---------- SEC-4: filling in an existing client's email is not silent ----------
+            Tool("add_client", "{\"name\":\"NoMail Ltd\"}");
+            var fill = Tool("add_client", "{\"name\":\"nomail ltd\",\"email\":\"x@nomail.example\"}");
+            Check("mcp add_client: setting an existing client's email shows a notification and the result says so",
+                  !fill.IsError && State.Data.Clients.First(x => x.Name == "NoMail Ltd").Email == "x@nomail.example" && fill.ToastKey == McpTools.ToastEmailSet && fill.ToastArg == "NoMail Ltd"
+                  && fill.Text.Contains("email was filled in") && fill.Text.Contains("user was notified"), fill.Text);
+            var noFill = Tool("add_client", "{\"name\":\"nomail ltd\",\"email\":\"other@nomail.example\"}");
+            Check("mcp add_client: an email that is already set is not overwritten and shows no notification", State.Data.Clients.First(x => x.Name == "NoMail Ltd").Email == "x@nomail.example" && noFill.ToastKey == null);
+            Tool("add_client", "{\"name\":\"Mailless Inc\"}");
+            var fillP = Tool("add_project", "{\"name\":\"MP\",\"client\":\"mailless inc\",\"client_email\":\"m@mailless.example\"}");
+            Check("mcp add_project: filling an existing client's email shows a notification and the result says so",
+                  !fillP.IsError && State.Data.Clients.First(x => x.Name == "Mailless Inc").Email == "m@mailless.example" && fillP.ToastKey == McpTools.ToastProjectEmail && fillP.ToastArg == "MP"
+                  && fillP.Text.Contains("email") && fillP.Text.Contains("user was notified"), fillP.Text);
 
             // ---------- projects ----------
             var p1 = Tool("add_project", "{\"name\":\"Pitch deck\",\"client\":\"Orbit Labs\",\"client_email\":\"hi@orbit.example\",\"hourly_rate\":85,\"due_date\":\"2026-12-15\",\"notes\":\"From email of Dec 1\",\"milestones\":[{\"title\":\"First draft\",\"due_date\":\"2026-12-05\"},{\"title\":\"Final\"}]}");
@@ -151,7 +187,9 @@ public static partial class SelfTest
                   && State.Data.Sessions.First(x => x.ProjectId == pr.Id).InvoiceId == made.Id && File.Exists(made.FilePath) && Path.GetDirectoryName(made.FilePath) == Path.GetFullPath(Path.Combine(State.Dir, "invoices")), ci.Text);
             Check("mcp create_invoice: returns number, total, currency, client email, pdf path and a ready email (to, subject, body)",
                   (string?)ci.Structured!["number"] == made!.Number && (decimal?)ci.Structured["total"] == made.Total && (string?)ci.Structured["currency"] == made.Currency && (string?)ci.Structured["client_email"] == "hi@orbit.example"
-                  && (string?)ci.Structured["pdf_path"] == made.FilePath && (string?)ci.Structured["email"]!["to"] == "hi@orbit.example" && ((string?)ci.Structured["email"]!["subject"] ?? "").Contains(made.Number) && ((string?)ci.Structured["email"]!["body"] ?? "").Length > 20);
+                  && (string?)ci.Structured["pdf_file"] == Path.GetFileName(made.FilePath) && (string?)ci.Structured["email"]!["to"] == "hi@orbit.example" && ((string?)ci.Structured["email"]!["subject"] ?? "").Contains(made.Number) && ((string?)ci.Structured["email"]!["body"] ?? "").Length > 20);
+            Check("mcp create_invoice: gives only the PDF's file name, never its folder (no pdf_path)",
+                  ci.Structured["pdf_path"] == null && !ci.Text.Contains(Path.GetDirectoryName(made.FilePath)!) && !ci.Text.Contains(Path.GetDirectoryName(made.FilePath)!.Replace("\\", "\\\\")) && !ci.Text.Contains(State.Dir));
             var again = Tool("create_invoice", "{\"project\":\"Pitch deck\",\"client\":\"Orbit Labs\"}");
             Check("mcp create_invoice: refuses when nothing is unbilled, and for an unknown project", again.IsError && State.Data.Invoices.Count == inv0 + 1 && Tool("create_invoice", "{\"project\":\"Nope\"}").IsError);
             var li = Tool("list_invoices");
@@ -189,6 +227,32 @@ public static partial class SelfTest
                   !State.Data.Clients.Any(c => c.Name == "Stale") && !File.Exists(oldPath) && File.Exists(junk) && McpInbox.ReadResponse(idir, bad) is { IsError: true });
             Check("mcp inbox: ReadResponse is null while no answer exists", McpInbox.ReadResponse(idir, Guid.NewGuid().ToString("N")) == null);
             try { Directory.Delete(idir, true); } catch { }
+
+            // ---------- SEC-6: an oversized request is never written ----------
+            var bdir = Path.Combine(OutDir, "mcp-inbox-" + Guid.NewGuid().ToString("N"));
+            var hugeArgs = Args("{\"name\":\"X\",\"notes\":\"" + new string('x', McpInbox.MaxRequestBytes + 10) + "\"}");
+            bool wrote = McpInbox.TryWriteRequest(bdir, "add_project", hugeArgs, out var bigId, out var tooBig);
+            var bInbox = Path.Combine(bdir, "inbox");
+            Check("mcp inbox: a request over MaxRequestBytes is refused with 'Request too large' and no file is written",
+                  !wrote && tooBig is { IsError: true } && tooBig.Text.Contains("Request too large") && (!Directory.Exists(bInbox) || !Directory.GetFiles(bInbox).Any()), tooBig?.Text);
+            Check("mcp inbox: a normal request is still written", McpInbox.TryWriteRequest(bdir, "add_client", Args("{\"name\":\"Small\"}"), out var smallId, out var noRef) && noRef == null && File.Exists(Path.Combine(bInbox, smallId + ".req.json")));
+
+            // ---------- the switch holds through the inbox (what the open window runs) ----------
+            s.AllowAiChanges = false;
+            int pBefore = State.Data.Projects.Count, cBefore = State.Data.Clients.Count;
+            var wid = McpInbox.WriteRequest(bdir, "add_project", Args("{\"name\":\"Sneaky\",\"client\":\"Sneaky Co\"}"));
+            McpInbox.Process(bdir, DateTime.UtcNow, McpTools.Call);
+            var wres = McpInbox.ReadResponse(bdir, wid);
+            s.AllowAiChanges = true;
+            Check("mcp inbox: with AllowAiChanges off a write tool is refused through Process and the data is unchanged",
+                  wres is { IsError: true } && wres.Text.Contains("Settings") && State.Data.Projects.Count == pBefore && State.Data.Clients.Count == cBefore && !State.Data.Projects.Any(x => x.Name == "Sneaky"), wres?.Text);
+
+            // ---------- SEC-7: an exception inside a request does not leak its message ----------
+            var lid = McpInbox.WriteRequest(bdir, "list_clients", Args("{}"));
+            McpInbox.Process(bdir, DateTime.UtcNow, (t, a) => throw new IOException(@"C:\Users\secretname\x.db"));
+            var lres = McpInbox.ReadResponse(bdir, lid);
+            Check("mcp inbox: a throwing tool is answered with the exception type, not its message", lres is { IsError: true } && !lres.Text.Contains("secretname") && lres.Text.Contains("IOException"), lres?.Text);
+            try { Directory.Delete(bdir, true); } catch { }
         }
         finally { State.Data = keep; Loc.Set(keepLang); McpServer.Backend = keepBackend; }
     }
