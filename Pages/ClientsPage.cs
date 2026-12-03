@@ -163,7 +163,7 @@ public class ClientsPage : PageBase
 
             var c = editing ?? new Client();
             var oldEmail = editing?.Email ?? "";
-            c.Name = name.Text.Trim(); c.ContactName = contact.Text.Trim(); c.Phone = phone.Text.Trim(); c.Email = email.Text.Trim(); c.Address = address.Text.Trim(); c.TaxId = taxId.Text.Trim(); c.Notes = notes.Text.Trim();
+            c.Name = name.Text.Trim(); c.ContactName = contact.Text.Trim(); c.Phone = phone.Text.Trim(); InvoiceContacts.SetEmailByUser(c, email.Text.Trim()); c.Address = address.Text.Trim(); c.TaxId = taxId.Text.Trim(); c.Notes = notes.Text.Trim();
             c.DefaultRate = rateV; c.TaxPercent = taxV; c.PaymentTermsDays = termsV; c.ReverseCharge = rc.IsChecked == true;
             c.Currency = (string)cur.SelectedItem == defaultCur ? "" : (string)cur.SelectedItem;
             if (editing == null) d.Clients.Add(c);

@@ -128,6 +128,7 @@ public static class Sync
     /// </summary>
     static void Sanitize(object o)
     {
+        State.NormalizeRecord(o);
         switch (o)
         {
             case Invoice i:

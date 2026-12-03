@@ -17,6 +17,8 @@ public class Client
     public decimal? TaxPercent { get; set; }
     public bool ReverseCharge { get; set; }               // business customer abroad: invoices carry no tax
     public bool Archived { get; set; }
+    /// <summary>"" when the email was typed in Tempo; "AI assistant" when an assistant last set it (the user is asked before an email goes to it).</summary>
+    public string EmailSetBy { get; set; } = "";
     public override string ToString() => Name;
 }
 
@@ -50,6 +52,8 @@ public class Payment
     public string Note { get; set; } = "";
     public string Method { get; set; } = "";              // "" (older payments) | Venmo | Stripe | Square | Cash | Check | Bank transfer | Other
     public string Reference { get; set; } = "";           // e.g. the Stripe checkout session id, so a payment is never recorded twice
+    /// <summary>"" for a payment the user entered; "AI assistant" when it was recorded through MCP. An audit mark only: never printed on the PDF.</summary>
+    public string Source { get; set; } = "";
 }
 
 /// <summary>Anything deleted waits here (as JSON) until the user empties the list, so deletes can be undone.</summary>

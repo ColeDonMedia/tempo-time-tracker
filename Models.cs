@@ -157,6 +157,9 @@ public class Invoice
     public string ClientAddress { get; set; } = "";
     public string JobSiteAddress { get; set; } = "";       // snapshot of the project's job site at issue time; printed on the PDF when set
     public string PoNumber { get; set; } = "";
+    /// <summary>"" for an invoice made in Tempo; "AI assistant" when it was created through MCP (counted by the assistant's volume caps). Never printed.</summary>
+    public string CreatedBy { get; set; } = "";
+    public DateTime? CreatedUtc { get; set; }
     public DateTime IssuedUtc { get; set; }
     public DateTime DueUtc { get; set; }
     public DateTime PeriodFrom { get; set; }

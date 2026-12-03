@@ -57,7 +57,7 @@ public static class TrashBin
                 case "Payments":
                     if (Read<PaymentsBundle>(t) is not { } pb || d.Invoices.FirstOrDefault(x => x.Id == pb.InvoiceId) is not { } pi) return false;
                     foreach (var p in pb.Payments) if (pi.Payments.All(x => x.Id != p.Id)) pi.Payments.Add(p);
-                    if (pi.Status == "Issued" && pb.PrevStatus == "Paid") { pi.Status = "Paid"; pi.PaidUtc = pb.PrevPaidUtc; }
+                    if (pi.Status == "Issued" && pb.PrevStatus == "Paid" && (pi.Balance <= 0 || (pb.Payments.Count == 0 && pi.Payments.Count == 0))) { pi.Status = "Paid"; pi.PaidUtc = pb.PrevPaidUtc; }   // Paid only while nothing is owed; a legacy Paid invoice with no payment rows has no balance to derive from
                     break;
                 default: return false;
             }

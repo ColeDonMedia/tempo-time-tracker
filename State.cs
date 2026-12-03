@@ -57,6 +57,23 @@ public static class State
     static Workspace Read(string path) =>
         JsonSerializer.Deserialize<Workspace>(File.ReadAllText(path), Json) ?? throw new InvalidDataException("empty");
 
+    /// <summary>Older or hand-edited files (and sync peers) can carry explicit nulls: every string added since v1 reads as "" so nothing downstream throws.</summary>
+    public static void NormalizeRecord(object? o)
+    {
+        switch (o)
+        {
+            case Project p: p.JobSiteAddress ??= ""; p.JobStatus ??= ""; p.Notes ??= ""; break;
+            case Client c: c.Phone ??= ""; c.ContactName ??= ""; c.EmailSetBy ??= ""; break;
+            case Invoice i:
+                i.JobSiteAddress ??= ""; i.CreatedBy ??= "";
+                i.Lines ??= new(); i.Timesheet ??= new(); i.Payments ??= new();
+                foreach (var l in i.Lines) l.Unit ??= "";
+                foreach (var l in i.Timesheet) l.Unit ??= "";
+                foreach (var p in i.Payments) { p.Method ??= ""; p.Note ??= ""; p.Source ??= ""; p.Reference ??= ""; }
+                break;
+        }
+    }
+
     public static void Normalize()
     {
         Data.Projects ??= new(); Data.Sessions ??= new(); Data.Invoices ??= new();
@@ -64,6 +81,9 @@ public static class State
         Data.Clients ??= new(); Data.Expenses ??= new(); Data.Trash ??= new(); Data.Recurring ??= new();
         foreach (var s in Data.Sessions) s.Tags ??= new();
         foreach (var p in Data.Projects) { p.Milestones ??= new(); p.Notes ??= ""; }
+        foreach (var p in Data.Projects) NormalizeRecord(p);
+        foreach (var c in Data.Clients) NormalizeRecord(c);
+        foreach (var i in Data.Invoices) NormalizeRecord(i);
         if (string.IsNullOrWhiteSpace(Data.Settings.TimeZoneId)) Data.Settings.TimeZoneId = TimeZoneInfo.Local.Id;
 
         // Older data keeps the client as text on each project; turn those into real client records (merged by name).

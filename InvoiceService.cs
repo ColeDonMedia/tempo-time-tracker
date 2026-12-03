@@ -292,6 +292,9 @@ public static class InvoiceService
         return string.Join("  ·  ", parts);
     }
 
+    /// <summary>"added by AI assistant" for a payment an assistant recorded, "" for the user's own. Shown in the Record payment list only.</summary>
+    public static string PaymentAuditNote(Payment p) => string.IsNullOrEmpty(p.Source) ? "" : Loc.T("added by AI assistant");
+
     public const int MaxUnitLength = 12;
 
     /// <summary>The unit as printed: trimmed, capped, and "" for hours (empty, h, hr, hrs, hour, hours in any case).</summary>

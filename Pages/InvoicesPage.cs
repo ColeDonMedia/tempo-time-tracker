@@ -793,7 +793,7 @@ public class InvoicesPage : PageBase
             {
                 var row = new Grid { Margin = new Thickness(0, 2, 0, 2) };
                 row.ColumnDefinitions.Add(new ColumnDefinition()); row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                row.Children.Add(Ui.Text($"{Fmt.Date(State.ToLocal(p.DateUtc))}  ·  {Fmt.Money(p.Amount, inv.Currency)}{(PaymentMethods.Of(p).Length == 0 ? "" : "  ·  " + Loc.T(PaymentMethods.Of(p)))}{(string.IsNullOrWhiteSpace(p.Note) || p.Note == PaymentMethods.Of(p) ? "" : "  ·  " + p.Note)}", 13, "TextBrush"));
+                row.Children.Add(Ui.Text($"{Fmt.Date(State.ToLocal(p.DateUtc))}  ·  {Fmt.Money(p.Amount, inv.Currency)}{(PaymentMethods.Of(p).Length == 0 ? "" : "  ·  " + Loc.T(PaymentMethods.Of(p)))}{(string.IsNullOrWhiteSpace(p.Note) || p.Note == PaymentMethods.Of(p) ? "" : "  ·  " + p.Note)}{(InvoiceService.PaymentAuditNote(p) is { Length: > 0 } auditNote ? "  ·  " + auditNote : "")}", 13, "TextBrush", wrap: true));   // wraps so a long note never hides the audit marker
                 var rm = Ui.IconBtn(Icons.Trash, "Remove payment", () =>
                 {
                     removals.Remove(inv, p);
@@ -876,6 +876,12 @@ public class InvoicesPage : PageBase
     /// <summary>Opens the compose window. Only a draft that was really made counts (a reminder is counted, an invoice email marks it sent); a cancel or a missing address changes nothing. Returns true when it counted.</summary>
     internal static bool Email(Invoice inv, bool reminder)
     {
+        // an address an AI assistant typed in is confirmed once before anything is composed to it
+        if (InvoiceContacts.AssistantAddress(inv, State.Data) is { } aiTo)
+        {
+            if (!Dialogs.Confirm("Check the recipient", Loc.F("This address was added by an AI assistant: {0}. Use it?", aiTo), "Use this address")) return false;
+            InvoiceContacts.ConfirmAssistantAddress(inv, State.Data); State.Notify();
+        }
         // make sure there is an up-to-date PDF to attach
         // always attach a fresh copy written by Tempo into its own folder, never whatever path the record points at
         var pdf = InvoiceService.EmailPdfPath(inv);

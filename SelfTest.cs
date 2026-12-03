@@ -215,6 +215,7 @@ public static partial class SelfTest
         ScheduleTests();
         InvoiceServiceTests();
         McpTests();
+        McpSafetyTests();
         PaymentTests();
         GapTests();
     }

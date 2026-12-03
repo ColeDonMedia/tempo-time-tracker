@@ -26,4 +26,32 @@ public static class InvoiceContacts
         }
         return n;
     }
+
+    /// <summary>The address the invoice would be emailed to when an AI assistant set it on the client, else null (the user typed it, or there is none).</summary>
+    public static string? AssistantAddress(Invoice inv, Workspace d)
+    {
+        var c = ClientOf(inv, d);
+        if (c == null || c.EmailSetBy != McpLimits.Assistant) return null;
+        var to = EmailFor(inv, d);
+        return to.Length > 0 && string.Equals(to, (c.Email ?? "").Trim(), StringComparison.OrdinalIgnoreCase) ? to : null;
+    }
+
+    static Client? ClientOf(Invoice inv, Workspace d)
+    {
+        var cid = inv.ClientId;
+        if (string.IsNullOrEmpty(cid) && !string.IsNullOrEmpty(inv.ProjectId)) cid = d.Projects.FirstOrDefault(p => p.Id == inv.ProjectId)?.ClientId ?? "";
+        return string.IsNullOrEmpty(cid) ? null : d.Clients.FirstOrDefault(x => x.Id == cid);
+    }
+
+    /// <summary>The user typed the client's email in Tempo: change it and drop the "set by an assistant" mark when it really changed.</summary>
+    public static void SetEmailByUser(Client c, string email)
+    {
+        if (!string.Equals(c.Email, email, StringComparison.Ordinal)) { c.Email = email; c.EmailSetBy = ""; }
+    }
+
+    /// <summary>The user accepted the address: it no longer needs asking about.</summary>
+    public static void ConfirmAssistantAddress(Invoice inv, Workspace d)
+    {
+        if (ClientOf(inv, d) is { } c) c.EmailSetBy = "";
+    }
 }

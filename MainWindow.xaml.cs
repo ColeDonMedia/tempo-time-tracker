@@ -449,8 +449,33 @@ public partial class MainWindow : Window
     /// <summary>Runs changes an AI assistant (Tempo.exe --mcp) left in the inbox, on the live data, and says what happened.</summary>
     void PollAssistantInbox()
     {
-        McpInbox.Process(State.Dir, DateTime.UtcNow, McpTools.Call,
-            o => { if (o.ToastKey != null) State.Toast(Loc.F(o.ToastKey, o.ToastArg ?? "")); });
+        var done = new List<ToolOutcome>();
+        McpInbox.Process(State.Dir, DateTime.UtcNow, McpTools.Call, done.Add);
+        if (McpInbox.Summarize(done) is { } notice) ShowAssistantNotice(notice);   // one notice per pass, however many changes
+    }
+
+    string? pendingNotice;
+    System.Windows.Threading.DispatcherTimer? noticeTimer;
+
+    /// <summary>What an assistant changed is never dropped: a balloon when the window is not in front, otherwise a toast that waits its turn behind an Undo toast.</summary>
+    void ShowAssistantNotice(string text)
+    {
+        if (!IsActive || !IsVisible || WindowState == WindowState.Minimized) { tray?.Balloon("Tempo", text); return; }
+        if (toastAction != null && ToastBorder.Opacity > 0)
+        {
+            pendingNotice = pendingNotice == null ? text : pendingNotice + " " + text;   // two passes behind one Undo toast: keep both
+            noticeTimer ??= new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1000) };
+            noticeTimer.Tick -= FlushNotice; noticeTimer.Tick += FlushNotice; noticeTimer.Start();
+            return;
+        }
+        ShowToastCore(text, false);
+    }
+
+    void FlushNotice(object? sender, EventArgs e)
+    {
+        if (toastAction != null && ToastBorder.Opacity > 0) return;
+        noticeTimer?.Stop();
+        if (pendingNotice is { } t) { pendingNotice = null; if (IsActive && IsVisible) ShowToastCore(t, false); else tray?.Balloon("Tempo", t); }
     }
 
     void UpdateMini()
@@ -567,6 +592,11 @@ public partial class MainWindow : Window
     {
         // a plain toast never wipes an action toast that is still on screen (errors still do)
         if (!error && toastAction != null && ToastBorder.Opacity > 0) return;
+        ShowToastCore(message, error);
+    }
+
+    void ShowToastCore(string message, bool error)
+    {
         ToastAction.Visibility = Visibility.Collapsed; ToastBorder.IsHitTestVisible = false; toastAction = null;
         ToastText.Text = Loc.T(message);
         Announce();

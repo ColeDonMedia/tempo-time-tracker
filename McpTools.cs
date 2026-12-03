@@ -460,7 +460,7 @@ public static class McpTools
         if (existing != null)
         {
             bool filled = existing.Email.Length == 0 && email.Length > 0;
-            if (filled) existing.Email = email;
+            if (filled) { existing.Email = email; existing.EmailSetBy = McpLimits.Assistant; }
             bool more = false;
             if (existing.Phone.Length == 0 && phone.Length > 0) { existing.Phone = phone; more = true; }
             if (existing.ContactName.Length == 0 && contact.Length > 0) { existing.ContactName = contact; more = true; }
@@ -470,7 +470,7 @@ public static class McpTools
             if (filled) { eo.ToastKey = ToastEmailSet; eo.ToastArg = existing.Name; }
             return eo;
         }
-        var c = new Client { Name = name, Email = email, Phone = phone, ContactName = contact };
+        var c = new Client { Name = name, Email = email, Phone = phone, ContactName = contact, EmailSetBy = email.Length > 0 ? McpLimits.Assistant : "" };
         State.Data.Clients.Add(c);
         State.Notify();
         var o = ToolOutcome.Ok($"Added client “{c.Name}”.", new JsonObject { ["id"] = c.Id, ["name"] = c.Name, ["email"] = c.Email, ["already_existed"] = false });
@@ -498,8 +498,8 @@ public static class McpTools
 
         // everything is valid: only now change anything
         bool newClient = client == null, emailSet = false;
-        if (client == null) { client = new Client { Name = clientName, Email = clientEmail }; State.Data.Clients.Add(client); }
-        else if (client.Email.Length == 0 && clientEmail.Length > 0) { client.Email = clientEmail; emailSet = true; }
+        if (client == null) { client = new Client { Name = clientName, Email = clientEmail, EmailSetBy = clientEmail.Length > 0 ? McpLimits.Assistant : "" }; State.Data.Clients.Add(client); }
+        else if (client.Email.Length == 0 && clientEmail.Length > 0) { client.Email = clientEmail; client.EmailSetBy = McpLimits.Assistant; emailSet = true; }
         var p = new Project
         {
             Name = name, Client = client.Name, ClientId = client.Id, ClientEmail = client.Email, ClientAddress = client.Address,
@@ -653,6 +653,9 @@ public static class McpTools
 
     static ToolOutcome IssueAndDescribe(InvoiceDraft draft)
     {
+        var now = McpLimits.Now;
+        if (McpLimits.CheckInvoice(State.Data, draft.Invoice, now) is { } refused) return ToolOutcome.Fail(refused);
+        draft.Invoice.CreatedBy = McpLimits.Assistant; draft.Invoice.CreatedUtc = now;   // set before Issue saves
         var inv = InvoiceService.Issue(draft, InvoiceService.DefaultPdfPath(draft.Invoice));
         var (to, subject, body) = InvoiceEmail.Compose(inv, false, DateTime.UtcNow);
         var s = new JsonObject
@@ -727,8 +730,10 @@ public static class McpTools
         if (amount == null) return ToolOutcome.Fail("“amount” is required.");
         if (amount > inv.Balance) return ToolOutcome.Fail($"{inv.Number} only has {Fmt.Money(inv.Balance, inv.Currency)} left to pay; {Fmt.Money(amount.Value, inv.Currency)} is more than that.");
         if (!TryMethodDate(a, inv, out var method, out var dateUtc, out err) || !TryStr(a, "note", out var note, out err)) return ToolOutcome.Fail(err!);
+        if (McpLimits.CheckPayment(inv) is { } capped) return ToolOutcome.Fail(capped);
         var p = InvoiceService.RecordPayment(inv, amount.Value, dateUtc, method, CleanLine(note, 200));
-        State.Normalize();
+        p.Source = McpLimits.Assistant;
+        State.Notify();
         var s = PaymentResult(inv, p);
         var o = Json($"Recorded {Fmt.Money(p.Amount, inv.Currency)} ({method}) on {inv.Number}. " + (inv.Status == "Paid" ? "It is now paid." : $"{Fmt.Money(inv.Balance, inv.Currency)} is still owing."), s);
         o.ToastKey = ToastPayment; o.ToastArg = inv.Number;
@@ -739,9 +744,11 @@ public static class McpTools
     {
         if (!TryOpenInvoice(a, "marking as paid", out var inv, out var err)) return ToolOutcome.Fail(err!);
         if (!TryMethodDate(a, inv, out var method, out var dateUtc, out err)) return ToolOutcome.Fail(err!);
+        if (McpLimits.CheckPayment(inv) is { } capped) return ToolOutcome.Fail(capped);
         var inSquare = IntegrationsUi.OpenInSquareAccount(inv);
         var p = InvoiceService.RecordPayment(inv, inv.Balance, dateUtc, method, "");
-        State.Normalize();
+        p.Source = McpLimits.Assistant;
+        State.Notify();
         var o = Json($"Marked {inv.Number} as paid ({Fmt.Money(p.Amount, inv.Currency)}, {method})." + (inSquare ? " It is still open in Square: the user should cancel it there if the client paid another way." : ""), PaymentResult(inv, p));
         o.ToastKey = ToastPaid; o.ToastArg = inv.Number;
         return o;

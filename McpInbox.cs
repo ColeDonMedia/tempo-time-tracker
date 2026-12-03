@@ -17,6 +17,32 @@ public static class McpInbox
     static readonly Regex ReqName = new(@"^[0-9a-f]{32}\.req\.json\z", RegexOptions.Compiled);
     static readonly Regex ToolName = new(@"^[a-z_]{1,40}\z", RegexOptions.Compiled);
 
+    /// <summary>One notice for everything a pass of the inbox did, or null when nothing needs telling.</summary>
+    public static string? Summarize(IReadOnlyList<ToolOutcome> outcomes)
+    {
+        var said = outcomes.Where(o => !o.IsError && o.ToastKey != null).ToList();
+        if (said.Count == 0) return null;
+        if (said.Count == 1) return Loc.F(said[0].ToastKey!, said[0].ToastArg ?? "");
+        const int Shown = 4;
+        var parts = said.Take(Shown).Select(o => Loc.F(Fragment(o.ToastKey!), o.ToastArg ?? "")).ToList();
+        if (said.Count > Shown) parts.Add(Loc.F("and {0} more", said.Count - Shown));
+        return Loc.F("An AI assistant made {0} changes: {1}", said.Count, string.Join("; ", parts));
+    }
+
+    /// <summary>The short clause for a toast sentence ("An AI assistant created invoice X" -> "created invoice X").</summary>
+    static string Fragment(string toastKey) => toastKey switch
+    {
+        McpTools.ToastProject => "added project “{0}”",
+        McpTools.ToastClient => "added client “{0}”",
+        McpTools.ToastUpdated => "updated project “{0}”",
+        McpTools.ToastInvoice => "created invoice {0}",
+        McpTools.ToastPayment => "recorded a payment on {0}",
+        McpTools.ToastPaid => "marked {0} as paid",
+        McpTools.ToastEmailSet => "set the email for {0}",
+        McpTools.ToastProjectEmail => "added project “{0}” and set its client's email",
+        _ => toastKey,
+    };
+
     static string InboxDir(string stateDir) => Path.Combine(stateDir, "inbox");
 
     /// <summary>Only <c>&lt;32 lowercase hex&gt;.req.json</c> is a request; anything else in the folder is ignored.</summary>
