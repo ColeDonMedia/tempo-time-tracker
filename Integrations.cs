@@ -140,7 +140,7 @@ public static class StripeSync
             if (!candidates.TryGetValue(p.Reference, out var inv) || !inv.Currency.Equals(p.Currency, StringComparison.OrdinalIgnoreCase)) continue;
             if (p.PaidUtc < inv.IssuedUtc.AddDays(-1)) continue;   // paid before this invoice existed: not for it
             if (inv.Payments.Any(x => x.Reference == p.SessionId)) continue;
-            inv.Payments.Add(new Payment { Amount = p.Amount, DateUtc = p.PaidUtc, Note = "Stripe", Reference = p.SessionId });
+            inv.Payments.Add(new Payment { Amount = p.Amount, DateUtc = p.PaidUtc, Note = "Stripe", Method = "Stripe", Reference = p.SessionId });
             if (inv.Balance <= 0) { inv.Status = "Paid"; inv.PaidUtc = p.PaidUtc; }
             if (!changed.Contains(inv)) changed.Add(inv);
         }

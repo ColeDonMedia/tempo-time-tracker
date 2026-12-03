@@ -11,6 +11,10 @@ public static class Receivables
 
     public static bool IsOverdue(Invoice inv, DateTime nowUtc, TimeZoneInfo tz) => Open(inv) && LocalDate(inv.DueUtc, tz) < LocalDate(nowUtc, tz);
 
+    /// <summary>"€40.00  ·  $150.00": what is owed, one amount per currency, "" when nothing is owed.</summary>
+    public static string OutstandingText(IEnumerable<ReceivableRow> rows) =>
+        string.Join("  ·  ", rows.Where(r => r.Outstanding > 0).Select(r => Fmt.Money(r.Outstanding, r.Currency)));
+
     public static List<ReceivableRow> Totals(IEnumerable<Invoice> invoices, DateTime nowUtc, TimeZoneInfo tz)
     {
         var rows = new List<ReceivableRow>();

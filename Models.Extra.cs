@@ -9,6 +9,8 @@ public class Client
     public string Address { get; set; } = "";
     public string TaxId { get; set; } = "";
     public string Notes { get; set; } = "";
+    public string Phone { get; set; } = "";
+    public string ContactName { get; set; } = "";         // who to address the invoice to (the person who pays, not necessarily the business name)
     public decimal? DefaultRate { get; set; }
     public string Currency { get; set; } = "";            // "" = use the app default
     public int? PaymentTermsDays { get; set; }
@@ -46,6 +48,7 @@ public class Payment
     public DateTime DateUtc { get; set; }
     public decimal Amount { get; set; }
     public string Note { get; set; } = "";
+    public string Method { get; set; } = "";              // "" (older payments) | Venmo | Stripe | Square | Cash | Check | Bank transfer | Other
     public string Reference { get; set; } = "";           // e.g. the Stripe checkout session id, so a payment is never recorded twice
 }
 

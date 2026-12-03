@@ -20,10 +20,10 @@ public static class RecurringService
         var inv = new Invoice
         {
             Language = Loc.Current, Kind = "Invoice", Number = d.InvoiceNumber, ProjectId = r.ProjectId, ProjectName = p?.Name ?? r.Name,
-            ClientId = client?.Id ?? "", ClientName = client?.Name ?? p?.Client ?? "", ClientEmail = client?.Email ?? p?.ClientEmail ?? "", ClientAddress = client?.Address ?? p?.ClientAddress ?? "",
+            ClientId = client?.Id ?? "", ClientName = client?.Name ?? p?.Client ?? "", ClientEmail = client?.Email ?? p?.ClientEmail ?? "", ClientAddress = client?.Address ?? p?.ClientAddress ?? "", JobSiteAddress = (p?.JobSiteAddress ?? "").Trim(),
             PoNumber = r.PoNumber, IssuedUtc = issued, DueUtc = issued.AddDays(r.DueDays), PeriodFrom = issueDate.Date, PeriodTo = issueDate.Date,
             TimeZoneId = State.Tz.Id, Currency = currency,
-            Lines = r.Lines.Select(l => new InvoiceLine { Description = l.Description, Hours = l.Hours, Rate = l.Rate, Amount = l.Amount, Kind = l.Kind }).ToList(),
+            Lines = r.Lines.Select(l => new InvoiceLine { Description = l.Description, Hours = l.Hours, Rate = l.Rate, Amount = l.Amount, Kind = l.Kind, Unit = l.Unit }).ToList(),
             TaxLabel = r.TaxLabel, TaxPercent = r.TaxPercent, Note = r.Note, Template = s.InvoiceTemplate, PayLink = Venmo.DefaultPayLink(s, currency),
             PaymentInstructions = b.PaymentInstructions, StudioName = b.Name, StudioEmail = b.Email, StudioAddress = b.Address, TaxId = b.TaxId, LogoPath = b.LogoPath,
             RecurringId = r.Id

@@ -97,12 +97,15 @@ public static class PaymentReminders
     public static string Summary(int count) => Loc.N(count, "{0} invoice needs a payment reminder", "{0} invoices need a payment reminder");
 
 
-    /// <summary>Reminders only start once a person sent the invoice (SentUtc), a reminder already went out, or it was sent with Square.</summary>
-    public static bool Sent(Invoice inv) => inv.SentUtc != null || inv.RemindersSent > 0 || inv.SquareInvoiceId != "";
+    /// <summary>Reminders only start once a person sent the invoice (SentUtc), a reminder already went out, or it was published with Square (a Square draft does not count).</summary>
+    public static bool Sent(Invoice inv) => inv.SentUtc != null || inv.RemindersSent > 0 || SquarePublished(inv);
+
+    /// <summary>The invoice is in Square and was published there. A Square draft has not reached the client, so it is neither sent nor covered by Square's reminders.</summary>
+    static bool SquarePublished(Invoice inv) => inv.SquareInvoiceId != "" && inv.SquareStatus != "DRAFT";
 
     /// <summary>Whether Tempo's own reminders cover this invoice: unpaid, sent, and not left to Square when Square sends its own.</summary>
     public static bool Applies(Invoice inv, AppSettings s) =>
-        Applies(inv) && Sent(inv) && !(s.SquareReminders && inv.SquareInvoiceId != "");
+        Applies(inv) && Sent(inv) && !(s.SquareReminders && SquarePublished(inv));
 
     /// <summary>Of the reminders that are due, the ones worth a popup now: at most one notice per invoice per local day on this device.</summary>
     public static List<ReminderNote> Notices(IEnumerable<ReminderNote> due, ReminderLocal local, DateTime nowUtc, TimeZoneInfo tz) =>

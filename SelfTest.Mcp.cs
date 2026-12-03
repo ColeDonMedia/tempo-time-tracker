@@ -38,7 +38,7 @@ public static partial class SelfTest
             var ping = Rpc("abc", "ping");
             Check("mcp ping: empty result, string id echoed", (string?)ping["id"] == "abc" && ping["result"] is JsonObject { Count: 0 });
             var names = Rpc(4, "tools/list")["result"]!["tools"]!.AsArray().Select(t => (string)t!["name"]!).ToList();
-            var want = new[] { "list_clients", "list_projects", "get_project", "list_unbilled", "list_invoices", "add_client", "add_project", "update_project", "add_milestone", "complete_milestone", "create_invoice", "email_invoice" };
+            var want = new[] { "list_clients", "list_projects", "get_project", "list_unbilled", "list_invoices", "add_client", "add_project", "update_project", "add_milestone", "complete_milestone", "create_invoice", "email_invoice", "record_payment", "mark_paid", "list_overdue", "send_reminder" };
             Check("mcp tools/list: exactly the documented tools, no delete tool", want.All(names.Contains) && names.Count == want.Length && !names.Any(n => n.Contains("delete") || n.Contains("remove")), string.Join(",", names));
             Check("mcp tools/list: every tool has a description and an object inputSchema",
                   Rpc(5, "tools/list")["result"]!["tools"]!.AsArray().All(t => ((string?)t!["description"] ?? "").Length > 30 && (string?)t["inputSchema"]!["type"] == "object"));
@@ -86,7 +86,7 @@ public static partial class SelfTest
             var refused = Tool("add_client", "{\"name\":\"Acme\"}");
             Check("mcp: writes are refused while AllowAiChanges is off, with a pointer to Settings", refused.IsError && refused.Text.Contains("Settings") && State.Data.Clients.Count == 0, refused.Text);
             Check("mcp: reads still work while AllowAiChanges is off", !Tool("list_clients").IsError && !Tool("list_projects").IsError && !Tool("list_invoices").IsError);
-            Check("mcp: IsWrite marks every changing tool", new[] { "add_client", "add_project", "update_project", "add_milestone", "complete_milestone", "create_invoice", "email_invoice" }.All(McpTools.IsWrite) && !McpTools.IsWrite("list_projects"));
+            Check("mcp: IsWrite marks every changing tool", new[] { "add_client", "add_project", "update_project", "add_milestone", "complete_milestone", "create_invoice", "email_invoice", "record_payment", "mark_paid" }.All(McpTools.IsWrite) && !McpTools.IsWrite("list_projects") && !McpTools.IsWrite("list_overdue") && !McpTools.IsWrite("send_reminder"));
             s.AllowAiChanges = true;
 
             // ---------- clients ----------

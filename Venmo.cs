@@ -6,6 +6,9 @@ namespace Tempo;
 /// <summary>Venmo pay links. Tempo stores only the public username; Venmo can't tell Tempo when you're paid.</summary>
 public static class Venmo
 {
+    /// <summary>Shown under the username field in Settings.</summary>
+    public const string BusinessHint = "Getting paid for work? Use a Venmo Business profile. Venmo's terms for personal profiles don't allow commercial payments.";
+
     static readonly Regex Name = new("^[A-Za-z0-9_-]{5,30}$", RegexOptions.Compiled);
 
     public static string Normalize(string? username) => (username ?? "").Trim().TrimStart('@').Trim();

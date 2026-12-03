@@ -19,7 +19,9 @@ public class InvoicesPage : PageBase
     bool IsQuote => tab == "Quotes";
     string Kind => IsQuote ? "Quote" : "Invoice";
 
-    ComboBox project = null!, preset = null!, group = null!, template = null!;
+    ComboBox project = null!, preset = null!, group = null!, template = null!, clientBox = null!;
+    Project noProject = null!;                              // the "No project (line items only)" entry in the project list
+    StackPanel clientField = null!, rangeBox = null!, checksBox = null!; FrameworkElement groupField = null!;
     TextBox tax2Label = null!, tax2Pct = null!;
     CheckBox reverseCharge = null!;
     TextBox number = null!, from = null!, to = null!, dueDays = null!, taxLabel = null!, taxPct = null!, discount = null!, po = null!, note = null!, payLink = null!, fixedAmount = null!;
@@ -59,7 +61,11 @@ public class InvoicesPage : PageBase
 
         // ---------- builder ----------
         var projects = d.Projects.Where(p => !p.Archived || d.Sessions.Any(x => x.ProjectId == p.Id && x.InvoiceId == null)).ToList();
-        project = Ui.Combo(projects, projects.OrderByDescending(p => State.UnbilledFor(p.Id)).FirstOrDefault(), "Label");
+        noProject = new Project { Id = "", Name = Loc.T("No project (line items only)") };
+        var clients = d.Clients.Where(c => !c.Archived).OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        var firstProject = projects.OrderByDescending(p => State.UnbilledFor(p.Id)).FirstOrDefault();
+        project = Ui.Combo(new[] { noProject }.Concat(projects), firstProject ?? (clients.Count > 0 ? noProject : null), "Label");
+        clientBox = Ui.Combo(clients, clients.FirstOrDefault(), "Name");
         preset = Ui.Combo(Presets, "All unbilled");
         group = Ui.Combo(new[] { "Task", "Day", "Entry" }, s.InvoiceGrouping);
         template = Ui.Combo(Templates, s.InvoiceTemplate);
@@ -90,6 +96,23 @@ public class InvoicesPage : PageBase
         void ProjectDefaults()
         {
             if (project.SelectedItem is not Project p) return;
+            bool none = p == noProject;
+            var shown = none ? Visibility.Collapsed : Visibility.Visible;   // the form is built after the first call: skip what is not there yet
+            if (clientField != null) clientField.Visibility = none ? Visibility.Visible : Visibility.Collapsed;
+            if (rangeBox != null) rangeBox.Visibility = shown;
+            if (checksBox != null) checksBox.Visibility = shown;
+            if (groupField != null) groupField.Visibility = none ? Visibility.Hidden : Visibility.Visible;
+            if (none)
+            {
+                var nc = clientBox.SelectedItem as Client;
+                dueDays.Text = (nc?.PaymentTermsDays ?? (IsQuote ? 30 : s.PaymentTermsDays)).ToString();
+                taxPct.Text = Fmt.Dec(nc?.TaxPercent ?? s.DefaultTaxPercent);
+                reverseCharge.IsChecked = nc?.ReverseCharge == true;
+                fixedRow.Visibility = Visibility.Collapsed; billFixed.IsChecked = false;
+                includeTime.IsChecked = includeExpenses.IsChecked = false;
+                return;
+            }
+            includeExpenses.IsChecked = true;
             var c = State.ClientOf(p);
             dueDays.Text = (c?.PaymentTermsDays ?? (IsQuote ? 30 : s.PaymentTermsDays)).ToString();
             taxPct.Text = Fmt.Dec(c?.TaxPercent ?? s.DefaultTaxPercent);
@@ -103,6 +126,7 @@ public class InvoicesPage : PageBase
         }
         ProjectDefaults();
         project.SelectionChanged += (_, _) => { building = true; ProjectDefaults(); building = false; ApplyPreset(); Changed(); };
+        clientBox.SelectionChanged += (_, _) => { building = true; ProjectDefaults(); building = false; Changed(); };
         preset.SelectionChanged += (_, _) => { ApplyPreset(); Changed(); };
         group.SelectionChanged += (_, _) => Changed();
         template.SelectionChanged += (_, _) => Changed();
@@ -115,14 +139,18 @@ public class InvoicesPage : PageBase
         var form = new StackPanel();
         form.Children.Add(Ui.Text(IsQuote ? "Quote details" : "Invoice details", 18, "TextBrush", FontWeights.SemiBold).WithMargin(0, 0, 0, 16));
         form.Children.Add(Ui.Field("PROJECT", project));
+        clientField = Ui.Field("CLIENT", clientBox); form.Children.Add(clientField);
         form.Children.Add(Pair(Ui.Field(IsQuote ? "QUOTE NUMBER" : "INVOICE NUMBER", number), Ui.Field("PO NUMBER", po)));
         if (!IsQuote)
         {
-            form.Children.Add(Ui.Field("DATE RANGE", preset, 8));
-            form.Children.Add(Pair(Ui.Field("FROM DATE", from), Ui.Field("TO DATE", to)));
-            form.Children.Add(Pair(Ui.Field("GROUP LINES BY", group), Ui.Field("DUE IN (DAYS)", dueDays)));
+            rangeBox = new StackPanel();
+            rangeBox.Children.Add(Ui.Field("DATE RANGE", preset, 8));
+            rangeBox.Children.Add(Pair(Ui.Field("FROM DATE", from), Ui.Field("TO DATE", to)));
+            form.Children.Add(rangeBox);
+            groupField = Ui.Field("GROUP LINES BY", group);
+            form.Children.Add(Pair(groupField, Ui.Field("DUE IN (DAYS)", dueDays)));
         }
-        else form.Children.Add(Pair(Ui.Field("VALID FOR (DAYS)", dueDays), Ui.Field("TEMPLATE", template)));
+        else { rangeBox = new StackPanel(); groupField = new StackPanel(); form.Children.Add(Pair(Ui.Field("VALID FOR (DAYS)", dueDays), Ui.Field("TEMPLATE", template))); }
         form.Children.Add(Pair(Ui.Field("TAX LABEL", taxLabel), Ui.Field("RATE %", taxPct)));
         form.Children.Add(Pair(Ui.Field("SECOND TAX (OPTIONAL)", tax2Label), Ui.Field("RATE %", tax2Pct)));
         form.Children.Add(reverseCharge.WithMargin(0, 0, 0, 14));
@@ -141,7 +169,7 @@ public class InvoicesPage : PageBase
             var checks = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
             includeTime.Margin = new Thickness(0, 0, 0, 8); includeExpenses.Margin = new Thickness(0, 0, 0, 8); includeTimesheet.Margin = new Thickness(0, 0, 0, 0);
             checks.Children.Add(includeTime); checks.Children.Add(includeExpenses); checks.Children.Add(includeTimesheet);
-            form.Children.Add(checks);
+            checksBox = checks; form.Children.Add(checks);
             billFixed.Margin = new Thickness(0, 0, 0, 8);
             fixedRow.Children.Add(billFixed);
             fixedRow.Children.Add(Ui.Field(Loc.F("FIXED FEE ({0})", d.Settings.CurrencyCode), fixedAmount));
@@ -178,6 +206,7 @@ public class InvoicesPage : PageBase
         // ---------- history ----------
         root.Children.Add(Ui.Card(BuildHistory()));
 
+        ProjectDefaults();   // now that the form exists: show or hide the client / date range / time options for the chosen project
         Content = root;
         building = false;
         ApplyPreset();
@@ -228,8 +257,10 @@ public class InvoicesPage : PageBase
     {
         error = null;
         if (project.SelectedItem is not Project p) { error = "Create a project to invoice."; return null; }
+        bool none = p == noProject;
+        if (none && clientBox.SelectedItem is not Client) { error = "Add a client to invoice."; return null; }
         DateTime f = State.TodayLocal, t = f;
-        if (!IsQuote)
+        if (!IsQuote && !none)
         {
             if (!Ui.TryDate(from.Text, out f) || !Ui.TryDate(to.Text, out t)) { error = "Dates should look like 2026-11-30."; return null; }
             if (t < f) { error = "The end date is before the start date."; return null; }
@@ -240,7 +271,7 @@ public class InvoicesPage : PageBase
         if (!int.TryParse(dueDays.Text.Length == 0 ? "0" : dueDays.Text, out var due) || due < 0 || due > 365) { error = "Due days should be a number from 0 to 365."; return null; }
 
         decimal? fixedFee = null;
-        if (!IsQuote && billFixed.IsChecked == true && fixedRow.Visibility == Visibility.Visible)
+        if (!IsQuote && !none && billFixed.IsChecked == true && fixedRow.Visibility == Visibility.Visible)
         {
             if (!Ui.TryDec(fixedAmount.Text, out var fa) || fa <= 0) { error = "Enter an amount greater than zero."; return null; }
             fixedFee = fa;
@@ -250,11 +281,11 @@ public class InvoicesPage : PageBase
             Kind = Kind, Number = number.Text, From = f, To = t, Grouping = (string)group.SelectedItem!, DueDays = due,
             TaxLabel = taxLabel.Text, TaxPercent = tax, Tax2Label = tax2Label.Text, Tax2Percent = tax2, ReverseCharge = reverseCharge.IsChecked == true,
             DiscountPercent = disc, PoNumber = po.Text, Note = note.Text, PayLink = IsQuote ? "" : payLink.Text, Template = (string)template.SelectedItem!,
-            IncludeTime = includeTime.IsChecked == true, IncludeExpenses = includeExpenses.IsChecked == true, IncludeTimesheet = includeTimesheet.IsChecked == true,
+            IncludeTime = !none && includeTime.IsChecked == true, IncludeExpenses = !none && includeExpenses.IsChecked == true, IncludeTimesheet = !none && includeTimesheet.IsChecked == true,
             FixedFee = fixedFee, CustomLines = custom,
             AllowFixedFeeOverrun = true,   // the page warns under the amount instead; only a person sees it, assistants never overrun
         };
-        try { return InvoiceService.Build(p, o); }
+        try { return none ? InvoiceService.Build(null, o, (Client)clientBox.SelectedItem!) : InvoiceService.Build(p, o); }
         catch (InvoiceException ex) { error = ex.Message; return null; }
     }
 
@@ -366,7 +397,7 @@ public class InvoicesPage : PageBase
             var r = new Grid { Margin = new Thickness(0, 4, 0, 4) };
             r.ColumnDefinitions.Add(new ColumnDefinition()); r.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(70) }); r.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(92) });
             r.Children.Add(T(l.Description, 12.5, ink));
-            string qty = l.Kind is "Time" or "" ? l.Hours.ToString("0.00") + " h" : l.Kind == "Custom" ? "× " + l.Hours.ToString("0.##") : "";
+            string qty = l.Kind is "Time" or "" ? l.Hours.ToString("0.00") + " h" : l.Kind == "Custom" ? (InvoiceService.UnitOf(l).Length > 0 ? InvoiceService.QtyCell(inv, l) : "× " + l.Hours.ToString("0.##")) : "";
             var h = T(qty, 12.5, mute); h.TextAlignment = TextAlignment.Right; Grid.SetColumn(h, 1); r.Children.Add(h);
             var a = T(Fmt.Money(l.Amount, inv.Currency), 12.5, ink, FontWeights.SemiBold); a.TextAlignment = TextAlignment.Right; Grid.SetColumn(a, 2); r.Children.Add(a);
             paper.Children.Add(r);
@@ -519,8 +550,8 @@ public class InvoicesPage : PageBase
         }
         if (!IsQuote)
         {
-            var outstanding = all.Where(i => i.Status == "Issued").Sum(i => i.Balance);
-            if (outstanding > 0) sp.Children.Add(Ui.Text(Loc.F("Outstanding: {0}", Fmt.Money(outstanding)), 13, "WarnBrush", FontWeights.SemiBold).WithMargin(0, 0, 0, 8));
+            var outstanding = Receivables.OutstandingText(Receivables.Totals(all, DateTime.UtcNow, State.Tz));
+            if (outstanding.Length > 0) sp.Children.Add(Ui.Text(Loc.F("Outstanding: {0}", outstanding), 13, "WarnBrush", FontWeights.SemiBold).WithMargin(0, 0, 0, 8));
         }
         foreach (var inv in all) sp.Children.Add(HistoryRow(inv));
         return sp;
@@ -705,7 +736,7 @@ public class InvoicesPage : PageBase
 
     static void MarkPaid(Invoice inv)
     {
-        if (inv.Balance > 0) inv.Payments.Add(new Payment { DateUtc = DateTime.UtcNow, Amount = inv.Balance });
+        if (inv.Balance > 0) inv.Payments.Add(new Payment { DateUtc = DateTime.UtcNow, Amount = inv.Balance, Method = PaymentMethods.DefaultFor(inv) });
         inv.Status = "Paid"; inv.PaidUtc = DateTime.UtcNow;
         State.Notify();
         State.Toast(IntegrationsUi.OpenInSquareAccount(inv)
@@ -715,8 +746,11 @@ public class InvoicesPage : PageBase
 
     static void MarkUnpaid(Invoice inv)
     {
-        inv.Payments.Clear(); inv.Status = "Issued"; inv.PaidUtc = null;
+        var msg = Loc.F("Mark {0} as unpaid? It has {1} in recorded payments. They are taken off the invoice, and Undo puts them back.", inv.Number, Fmt.Money(inv.AmountPaid, inv.Currency));
+        if (!Dialogs.Confirm("Mark as unpaid", msg, "Mark as unpaid", true)) return;
+        var t = TrashBin.RemovePayments(inv, inv.Payments.ToList(), reopen: true);
         State.Notify();
+        State.ToastUndo(Loc.F("{0} marked as unpaid", inv.Number), t);
     }
 
     static void ApplyLateFee(Invoice inv)
@@ -732,6 +766,8 @@ public class InvoicesPage : PageBase
         var amount = Ui.Input(Fmt.Dec(inv.Balance), "0.00");
         var date = Ui.Input(State.TodayLocal.ToString("yyyy-MM-dd"), "yyyy-mm-dd");
         var note = Ui.Input("", "");
+        var methodItems = PaymentMethods.All.Select(x => Loc.T(x)).ToList();
+        var method = Ui.Combo(methodItems, methodItems[Array.IndexOf(PaymentMethods.All, PaymentMethods.DefaultFor(inv))]);
         var err = Dialogs.ErrorLabel();
         var list = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
         void Fill()
@@ -743,12 +779,12 @@ public class InvoicesPage : PageBase
             {
                 var row = new Grid { Margin = new Thickness(0, 2, 0, 2) };
                 row.ColumnDefinitions.Add(new ColumnDefinition()); row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                row.Children.Add(Ui.Text($"{Fmt.Date(State.ToLocal(p.DateUtc))}  ·  {Fmt.Money(p.Amount, inv.Currency)}{(string.IsNullOrWhiteSpace(p.Note) ? "" : "  ·  " + p.Note)}", 13, "TextBrush"));
+                row.Children.Add(Ui.Text($"{Fmt.Date(State.ToLocal(p.DateUtc))}  ·  {Fmt.Money(p.Amount, inv.Currency)}{(PaymentMethods.Of(p).Length == 0 ? "" : "  ·  " + Loc.T(PaymentMethods.Of(p)))}{(string.IsNullOrWhiteSpace(p.Note) || p.Note == PaymentMethods.Of(p) ? "" : "  ·  " + p.Note)}", 13, "TextBrush"));
                 var rm = Ui.IconBtn(Icons.Trash, "Remove payment", () =>
                 {
-                    inv.Payments.Remove(p);
-                    if (inv.Status == "Paid" && inv.Balance > 0) { inv.Status = "Issued"; inv.PaidUtc = null; }
+                    var rt = TrashBin.RemovePayments(inv, new[] { p });
                     State.Notify(); Fill();
+                    State.ToastUndo("Payment removed", rt);
                 }, true);
                 Grid.SetColumn(rm, 1); row.Children.Add(rm);
                 list.Children.Add(row);
@@ -765,6 +801,7 @@ public class InvoicesPage : PageBase
         body.Children.Add(Ui.Text(Loc.T("Balance due") + ": " + Fmt.Money(inv.Balance, inv.Currency), 14, "TextBrush", FontWeights.SemiBold).WithMargin(0, 0, 0, 12));
         body.Children.Add(list);
         body.Children.Add(two);
+        body.Children.Add(Ui.Field("PAYMENT METHOD", method));
         body.Children.Add(Ui.Field("NOTE (OPTIONAL)", note));
         body.Children.Add(err);
 
@@ -772,8 +809,7 @@ public class InvoicesPage : PageBase
         {
             if (!Ui.TryDec(amount.Text, out var a) || a <= 0) { Dialogs.SetError(err, "Enter an amount greater than zero."); return false; }
             if (!Ui.TryDate(date.Text, out var dt)) { Dialogs.SetError(err, "Date should look like 2026-11-30."); return false; }
-            inv.Payments.Add(new Payment { DateUtc = State.ToUtc(dt.Date.AddHours(12)), Amount = Math.Round(a, 2), Note = note.Text.Trim() });
-            if (inv.Balance <= 0) { inv.Status = "Paid"; inv.PaidUtc = State.ToUtc(dt.Date.AddHours(12)); }
+            InvoiceService.RecordPayment(inv, a, State.ToUtc(dt.Date.AddHours(12)), PaymentMethods.All[Math.Max(0, method.SelectedIndex)], note.Text.Trim());
             State.Notify(); State.Toast("Payment recorded");
             return true;
         }, 480);
@@ -786,9 +822,9 @@ public class InvoicesPage : PageBase
         var inv = new Invoice
         {
             Kind = "Invoice", Language = quote.Language, Number = d.InvoiceNumber, ProjectId = quote.ProjectId, ProjectName = quote.ProjectName, ClientId = quote.ClientId,
-            ClientName = quote.ClientName, ClientEmail = quote.ClientEmail, ClientAddress = quote.ClientAddress, PoNumber = quote.PoNumber,
+            ClientName = quote.ClientName, ClientEmail = quote.ClientEmail, ClientAddress = quote.ClientAddress, JobSiteAddress = quote.JobSiteAddress, PoNumber = quote.PoNumber,
             IssuedUtc = now, DueUtc = now.AddDays(s.PaymentTermsDays), PeriodFrom = State.TodayLocal, PeriodTo = State.TodayLocal, TimeZoneId = State.Tz.Id, Currency = quote.Currency,
-            Lines = quote.Lines.Select(l => new InvoiceLine { Description = l.Description, Hours = l.Hours, Rate = l.Rate, Amount = l.Amount, Kind = l.Kind }).ToList(),
+            Lines = quote.Lines.Select(l => new InvoiceLine { Description = l.Description, Hours = l.Hours, Rate = l.Rate, Amount = l.Amount, Kind = l.Kind, Unit = l.Unit }).ToList(),
             DiscountPercent = quote.DiscountPercent, TaxLabel = quote.TaxLabel, TaxPercent = quote.TaxPercent, Note = quote.Note, PaymentInstructions = d.Billing.PaymentInstructions,
             StudioName = quote.StudioName, StudioEmail = quote.StudioEmail, StudioAddress = quote.StudioAddress, TaxId = quote.TaxId, LogoPath = quote.LogoPath,
             Template = quote.Template, PayLink = Venmo.DefaultPayLink(s, quote.Currency), ConvertedFrom = quote.Id
@@ -907,7 +943,7 @@ public class InvoicesPage : PageBase
         var po = Ui.Input(editing?.PoNumber ?? "", "Optional");
         var note = Ui.Input(editing?.Note ?? d.Billing.Note, "Thank you for your business.");
         var active = Ui.Check("Active", editing?.Active ?? true);
-        var lines = editing != null ? editing.Lines.Select(l => new InvoiceLine { Description = l.Description, Hours = l.Hours, Rate = l.Rate, Amount = l.Amount, Kind = l.Kind }).ToList() : new List<InvoiceLine>();
+        var lines = editing != null ? editing.Lines.Select(l => new InvoiceLine { Description = l.Description, Hours = l.Hours, Rate = l.Rate, Amount = l.Amount, Kind = l.Kind, Unit = l.Unit }).ToList() : new List<InvoiceLine>();
         if (lines.Count == 0 && pc.SelectedItem is Project p0 && p0.BudgetType == "Retainer")
             lines.Add(new InvoiceLine { Description = $"{p0.Name} — {Loc.T("Retainer")}", Hours = 1, Rate = p0.BudgetValue, Amount = p0.BudgetValue, Kind = "Custom" });
         var err = Dialogs.ErrorLabel();

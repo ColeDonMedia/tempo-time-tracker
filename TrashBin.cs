@@ -54,6 +54,11 @@ public static class TrashBin
                 case "Recurring":
                     if (Read<RecurringInvoice>(t) is { } rr && d.Recurring.All(x => x.Id != rr.Id)) d.Recurring.Add(rr);
                     break;
+                case "Payments":
+                    if (Read<PaymentsBundle>(t) is not { } pb || d.Invoices.FirstOrDefault(x => x.Id == pb.InvoiceId) is not { } pi) return false;
+                    foreach (var p in pb.Payments) if (pi.Payments.All(x => x.Id != p.Id)) pi.Payments.Add(p);
+                    if (pi.Status == "Issued" && pb.PrevStatus == "Paid") { pi.Status = "Paid"; pi.PaidUtc = pb.PrevPaidUtc; }
+                    break;
                 default: return false;
             }
             d.Trash.Remove(t);
@@ -64,6 +69,25 @@ public static class TrashBin
         catch { return false; }
     }
 
+    /// <summary>Takes payments off an invoice into the trash so "Mark as unpaid" and "Remove payment" can be undone.</summary>
+    public static TrashItem RemovePayments(Invoice inv, IEnumerable<Payment> which, bool reopen = false)
+    {
+        var gone = which.ToList();
+        var bundle = new PaymentsBundle { InvoiceId = inv.Id, Payments = gone, PrevStatus = inv.Status, PrevPaidUtc = inv.PaidUtc };
+        foreach (var p in gone) inv.Payments.Remove(p);
+        if (inv.Status == "Paid" && (reopen || inv.Balance > 0)) { inv.Status = "Issued"; inv.PaidUtc = null; }
+        return Add("Payments", bundle, inv.Number);
+    }
+
     public static void Purge(TrashItem t) { State.Data.Trash.Remove(t); State.Notify(); }
     public static void Empty() { State.Data.Trash.Clear(); State.Notify(); }
+}
+
+/// <summary>What "Mark as unpaid" took off an invoice, so Undo can put it back.</summary>
+public class PaymentsBundle
+{
+    public string InvoiceId { get; set; } = "";
+    public List<Payment> Payments { get; set; } = new();
+    public string PrevStatus { get; set; } = "";
+    public DateTime? PrevPaidUtc { get; set; }
 }

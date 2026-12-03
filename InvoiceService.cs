@@ -64,6 +64,19 @@ public static class InvoiceService
         };
     }
 
+    /// <summary>The page's starting values for an invoice with no project (line items only) for this client.</summary>
+    public static Options DefaultsFor(Client c, string kind = "Invoice")
+    {
+        var d = State.Data; var s = d.Settings; bool quote = kind == "Quote"; var today = State.TodayLocal;
+        return new Options
+        {
+            Kind = kind, Number = quote ? NextQuoteNumber() : d.InvoiceNumber, From = today, To = today, Grouping = s.InvoiceGrouping,
+            DueDays = c.PaymentTermsDays ?? (quote ? 30 : s.PaymentTermsDays), TaxLabel = s.TaxLabel, TaxPercent = c.TaxPercent ?? s.DefaultTaxPercent, ReverseCharge = c.ReverseCharge, Note = d.Billing.Note,
+            PayLink = Venmo.DefaultPayLink(s, string.IsNullOrEmpty(c.Currency) ? s.CurrencyCode : c.Currency),
+            Template = s.InvoiceTemplate, IncludeTime = false, IncludeExpenses = false,
+        };
+    }
+
     /// <summary>The draft invoice for a project with the default options: unbilled billable time and expenses, the client's terms, the next number.</summary>
     public static InvoiceDraft Draft(string projectId, string kind = "Invoice")
     {
@@ -72,11 +85,12 @@ public static class InvoiceService
     }
 
     /// <summary>Builds a draft from explicit options. Changes nothing in the workspace.</summary>
-    public static InvoiceDraft Build(Project p, Options o)
+    public static InvoiceDraft Build(Project? p, Options o, Client? client0 = null)
     {
+        if (p == null && client0 == null) throw new InvoiceException("Choose a client or a project to invoice.");
         bool quote = o.Kind == "Quote";
         var d = State.Data; var s = d.Settings; var b = d.Billing;
-        var client = State.ClientOf(p);
+        var client = p == null ? client0 : State.ClientOf(p);
         DateTime f = State.TodayLocal, t = f;
         if (!quote)
         {
@@ -90,9 +104,9 @@ public static class InvoiceService
         var lines = new List<InvoiceLine>(); var sessions = new List<Session>(); var expenses = new List<Expense>();
         if (!quote)
         {
-            if (o.IncludeTime) { var (tl, ss) = BuildLines(p, f, t, o.Grouping, s.RoundingMinutes); lines.AddRange(tl); sessions = ss; }
-            if (o.IncludeExpenses) { var (el, es) = ExpenseLines(p, f, t); lines.AddRange(el); expenses = es; }
-            if (o.FixedFee is decimal fa)
+            if (p != null && o.IncludeTime) { var (tl, ss) = BuildLines(p, f, t, o.Grouping, s.RoundingMinutes); lines.AddRange(tl); sessions = ss; }
+            if (p != null && o.IncludeExpenses) { var (el, es) = ExpenseLines(p, f, t); lines.AddRange(el); expenses = es; }
+            if (p != null && o.FixedFee is decimal fa)
             {
                 if (fa <= 0) throw new InvoiceException("Enter an amount greater than zero.");
                 fa = Math.Round(fa, 2);
@@ -109,14 +123,14 @@ public static class InvoiceService
                 lines.Add(new InvoiceLine { Description = string.IsNullOrWhiteSpace(o.FixedFeeDescription) ? $"{p.Name} — {Loc.T("Fixed fee")}" : o.FixedFeeDescription.Trim(), Amount = fa, Kind = "Fee" });
             }
         }
-        lines.AddRange(o.CustomLines.Where(l => !string.IsNullOrWhiteSpace(l.Description) || l.Amount != 0).Select(l => new InvoiceLine { Description = l.Description, Hours = l.Hours, Rate = l.Rate, Amount = l.Amount, Kind = "Custom" }));
+        lines.AddRange(o.CustomLines.Where(l => !string.IsNullOrWhiteSpace(l.Description) || l.Amount != 0).Select(l => new InvoiceLine { Description = l.Description, Hours = l.Hours, Rate = l.Rate, Amount = l.Amount, Kind = "Custom", Unit = UnitOf(l) }));
 
         if (!quote && !SafeOpen.IsPayLink(o.PayLink.Trim())) throw new InvoiceException("Pay links must start with https://");
         var now = DateTime.UtcNow;
         var inv = new Invoice
         {
-            Kind = quote ? "Quote" : "Invoice", Language = Loc.Current, Number = o.Number.Trim(), ProjectId = p.Id, ProjectName = p.Name, ClientId = client?.Id ?? "",
-            ClientName = client?.Name ?? p.Client, ClientEmail = client?.Email ?? p.ClientEmail, ClientAddress = client?.Address ?? p.ClientAddress,
+            Kind = quote ? "Quote" : "Invoice", Language = Loc.Current, Number = o.Number.Trim(), ProjectId = p?.Id ?? "", ProjectName = p?.Name ?? "", ClientId = client?.Id ?? "",
+            ClientName = client?.Name ?? p?.Client ?? "", ClientEmail = client?.Email ?? p?.ClientEmail ?? "", ClientAddress = client?.Address ?? p?.ClientAddress ?? "", JobSiteAddress = (p?.JobSiteAddress ?? "").Trim(),
             PoNumber = o.PoNumber.Trim(), IssuedUtc = now, DueUtc = now.AddDays(o.DueDays), PeriodFrom = f, PeriodTo = t, TimeZoneId = State.Tz.Id,
             Currency = string.IsNullOrEmpty(client?.Currency) ? s.CurrencyCode : client!.Currency,
             Lines = lines, DiscountPercent = o.DiscountPercent, TaxLabel = string.IsNullOrWhiteSpace(o.TaxLabel) ? "Tax" : o.TaxLabel.Trim(), TaxPercent = o.TaxPercent,
@@ -253,6 +267,58 @@ public static class InvoiceService
             Hours = Math.Round(s.DurationMilliseconds / 3600000m, 2), Kind = "Time"
         }).ToList();
 
+    /// <summary>The job-site line for the PDF and preview: trimmed, "" when the invoice has none.</summary>
+    public static string JobSiteLine(Invoice inv) => (inv.JobSiteAddress ?? "").Trim();
+
+    /// <summary>Adds a payment to an invoice and marks it paid when nothing is left owing. Shared by the Record payment dialog and the AI tools.</summary>
+    public static Payment RecordPayment(Invoice inv, decimal amount, DateTime dateUtc, string method, string note)
+    {
+        var p = new Payment { DateUtc = dateUtc, Amount = Math.Round(amount, 2), Method = method, Note = note };
+        inv.Payments.Add(p);
+        if (inv.Balance <= 0) { inv.Status = "Paid"; inv.PaidUtc = dateUtc; }
+        return p;
+    }
+
+    /// <summary>One line of the PDF's payments list: date, method (when recorded) and amount, in the invoice's language and time zone.</summary>
+    public static string PaymentLine(Invoice inv, Payment p)
+    {
+        TimeZoneInfo tz;
+        try { tz = TimeZoneInfo.FindSystemTimeZoneById(inv.TimeZoneId); } catch { tz = TimeZoneInfo.Local; }
+        var local = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(p.DateUtc, DateTimeKind.Utc), tz);
+        var method = PaymentMethods.Of(p);
+        var parts = new List<string> { Fmt.Date(local, inv.Language) };
+        if (method.Length > 0) parts.Add(Loc.For(inv.Language, method));
+        parts.Add(Fmt.Money(p.Amount, inv.Currency));
+        return string.Join("  ·  ", parts);
+    }
+
+    public const int MaxUnitLength = 12;
+
+    /// <summary>The unit as printed: trimmed, capped, and "" for hours (empty, h, hr, hrs, hour, hours in any case).</summary>
+    public static string UnitOf(InvoiceLine l)
+    {
+        var u = (l.Unit ?? "").Trim();
+        if (u.Length > MaxUnitLength) u = u[..MaxUnitLength].TrimEnd();
+        return u.ToLowerInvariant() is "" or "h" or "hr" or "hrs" or "hour" or "hours" ? "" : u;
+    }
+
+    /// <summary>True when the quantity of this line is a count of something other than hours (so the table column is "Qty", not "Hours").</summary>
+    public static bool HasOwnUnit(InvoiceLine l) => l.Kind == "Custom" && UnitOf(l).Length > 0;
+
+    /// <summary>Column title for the quantity: "HOURS" (as it always was) unless a line counts something else, then "QTY".</summary>
+    public static string QtyHeader(Invoice inv) => inv.Lines.Any(HasOwnUnit) ? "QTY" : "HOURS";
+
+    /// <summary>What the quantity column shows for a line; empty for fees and expenses. Hours lines read "1.50" under HOURS and "1.50 h" under QTY.</summary>
+    public static string QtyCell(Invoice inv, InvoiceLine l)
+    {
+        bool qty = QtyHeader(inv) == "QTY";
+        if (l.Kind is "Time" or "") return l.Hours.ToString("0.00") + (qty ? " h" : "");
+        if (l.Kind != "Custom") return "";
+        var u = UnitOf(l);
+        if (u.Length > 0) return l.Hours.ToString("0.##") + " " + u;
+        return l.Hours.ToString("0.##") + (qty ? " h" : "");
+    }
+
     public static void ApplyTotals(Invoice inv)
     {
         inv.TotalHours = inv.Lines.Where(l => l.Kind is "Time" or "").Sum(l => l.Hours);
@@ -361,6 +427,11 @@ public static class InvoiceService
         if (!string.IsNullOrWhiteSpace(inv.ProjectName)) yb = Para(page, M, yb, colW, inv.ProjectName, 10, false, Muted);
         if (!string.IsNullOrWhiteSpace(inv.ClientEmail)) yb = Para(page, M, yb, colW, inv.ClientEmail, 10, false, Muted);
         if (!string.IsNullOrWhiteSpace(inv.ClientAddress)) yb = Para(page, M, yb, colW, inv.ClientAddress, 10, false, Muted);
+        if (JobSiteLine(inv).Length > 0)
+        {
+            page.Text(M, yb + 4, Tr("JOB SITE"), 8, true, Faint); yb += 17;
+            yb = Para(page, M, yb, colW, JobSiteLine(inv), 10, false, Muted);
+        }
         double fx = M + colW + 12;
         page.Text(fx, yf, Tr("FROM"), 8, true, Faint); yf += 13;
         if (!string.IsNullOrWhiteSpace(inv.StudioAddress)) yf = Para(page, fx, yf, colW, inv.StudioAddress, 10, false, Muted);
@@ -375,12 +446,13 @@ public static class InvoiceService
         y = Math.Max(yb, Math.Max(yf, yd)) + 24;
 
         // ---- line items ----
-        double c0 = cw * 6 / 10.4, c1 = cw * 1.2 / 10.4, c2 = cw * 1.5 / 10.4, c3 = cw * 1.7 / 10.4;
+        bool qtyCol = QtyHeader(inv) == "QTY";
+        double c0 = cw * (qtyCol ? 5.4 : 6.0) / 10.4, c1 = cw * (qtyCol ? 1.8 : 1.2) / 10.4, c2 = cw * 1.5 / 10.4, c3 = cw * 1.7 / 10.4;
         double x1 = M + c0 + c1, x2 = x1 + c2, x3 = x2 + c3;
         void TableHeader()
         {
             page.Text(M, y, Tr("DESCRIPTION"), 8, true, Faint);
-            page.TextRight(M + c0 + c1, y, Tr("HOURS"), 8, true, Faint);
+            page.TextRight(M + c0 + c1, y, Tr(QtyHeader(inv)), 8, true, Faint);
             page.TextRight(x2, y, Tr("RATE"), 8, true, Faint);
             page.TextRight(x3, y, Tr("AMOUNT"), 8, true, Faint);
             y += 16;
@@ -396,8 +468,8 @@ public static class InvoiceService
             foreach (var ln in lines) { page.Text(M, ty, ln, 10, false, Ink); ty += 13.5; }
             bool time = l.Kind is "Time" or "";
             bool custom = l.Kind == "Custom";
-            if (time) page.TextRight(M + c0 + c1, y + 7, l.Hours.ToString("0.00"), 10, false, Ink);
-            else if (custom) page.TextRight(M + c0 + c1, y + 7, l.Hours.ToString("0.##"), 10, false, Ink);
+            var qc = QtyCell(inv, l);
+            if (qc.Length > 0) page.TextRight(M + c0 + c1, y + 7, qc, 10, false, Ink);
             if (time || custom) page.TextRight(x2, y + 7, Mo(l.Rate), 10, false, Ink);
             page.TextRight(x3, y + 7, Mo(l.Amount), 10, true, Ink);
             y += rowH;
@@ -433,6 +505,20 @@ public static class InvoiceService
             page.Text(tx, y + (big ? 3 : 0), k, big ? 12 : 10, true, big ? Ink : Muted);
             page.TextRight(tx + tw, y, v, big ? 15 : 10, true, big ? accent : Ink);
             y += big ? 26 : 18;
+        }
+
+        // ---- payments received (so the client sees how and when each was taken) ----
+        if (!quote && inv.Payments.Count > 0)
+        {
+            double need = 16 + inv.Payments.Count * 14;
+            if (y + need > limit) { page = w.AddPage(PW, PH); y = M; }
+            y += 8;
+            page.Text(M, y, Tr("PAYMENTS"), 8, true, Faint); y += 14;
+            foreach (var pay in inv.Payments.OrderBy(x => x.DateUtc))
+            {
+                if (y + 14 > limit) { page = w.AddPage(PW, PH); y = M; }
+                page.Text(M, y, PaymentLine(inv, pay), 10, false, Muted); y += 14;
+            }
         }
 
         // ---- reverse-charge statement (required wording on EU B2B invoices) ----

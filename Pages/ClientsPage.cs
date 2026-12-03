@@ -58,6 +58,8 @@ public class ClientsPage : PageBase
         var sp = new StackPanel();
         sp.Children.Add(Ui.Text(c.Name, 17, "TextBrush", FontWeights.SemiBold));
         sp.Children.Add(Ui.Text(string.IsNullOrWhiteSpace(c.Email) ? " " : c.Email, 13, "MutedBrush"));
+        var reach = string.Join("  ·  ", new[] { c.ContactName, c.Phone }.Where(x => !string.IsNullOrWhiteSpace(x)));
+        if (reach.Length > 0) sp.Children.Add(Ui.Text(reach, 12.5, "MutedBrush").WithMargin(0, 2, 0, 0));
         sp.Children.Add(StatRow(("PROJECTS", projects.Count.ToString()), ("UNBILLED", Fmt.Money(unbilled)), ("OUTSTANDING", Fmt.Money(outstanding))));
 
         var actions = new WrapPanel { Margin = new Thickness(0, 14, 0, 0) };
@@ -116,6 +118,8 @@ public class ClientsPage : PageBase
         var d = State.Data;
         var name = Ui.Input(editing?.Name ?? "", "e.g. Hashmark");
         var email = Ui.Input(editing?.Email ?? "", "billing@client.com");
+        var contact = Ui.Input(editing?.ContactName ?? "", "Who receives the invoice");
+        var phone = Ui.Input(editing?.Phone ?? "", "+1 555 0100");
         var address = Ui.Input(editing?.Address ?? "", "Street, city, postcode");
         address.AcceptsReturn = true; address.MinHeight = 64; address.TextWrapping = TextWrapping.Wrap; address.VerticalContentAlignment = VerticalAlignment.Top;
         var taxId = Ui.Input(editing?.TaxId ?? "", "VAT / EIN (optional)");
@@ -139,6 +143,7 @@ public class ClientsPage : PageBase
         var body = new StackPanel();
         body.Children.Add(Ui.Field("NAME", name));
         body.Children.Add(Two(Ui.Field("EMAIL", email), Ui.Field("TAX / VAT ID", taxId)));
+        body.Children.Add(Two(Ui.Field("BILLING CONTACT", contact), Ui.Field("PHONE", phone)));
         body.Children.Add(Ui.Field("ADDRESS", address));
         body.Children.Add(Two(Ui.Field("DEFAULT RATE", rate), Ui.Field("CURRENCY", cur)));
         body.Children.Add(Two(Ui.Field("PAYMENT TERMS (DAYS)", terms), Ui.Field("DEFAULT TAX %", tax)));
@@ -158,7 +163,7 @@ public class ClientsPage : PageBase
 
             var c = editing ?? new Client();
             var oldEmail = editing?.Email ?? "";
-            c.Name = name.Text.Trim(); c.Email = email.Text.Trim(); c.Address = address.Text.Trim(); c.TaxId = taxId.Text.Trim(); c.Notes = notes.Text.Trim();
+            c.Name = name.Text.Trim(); c.ContactName = contact.Text.Trim(); c.Phone = phone.Text.Trim(); c.Email = email.Text.Trim(); c.Address = address.Text.Trim(); c.TaxId = taxId.Text.Trim(); c.Notes = notes.Text.Trim();
             c.DefaultRate = rateV; c.TaxPercent = taxV; c.PaymentTermsDays = termsV; c.ReverseCharge = rc.IsChecked == true;
             c.Currency = (string)cur.SelectedItem == defaultCur ? "" : (string)cur.SelectedItem;
             if (editing == null) d.Clients.Add(c);

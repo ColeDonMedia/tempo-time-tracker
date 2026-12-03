@@ -278,7 +278,7 @@ public static class SquareSync
         // e.g. part was paid by hand, then the client paid in full on Square: record only what was still owed
         var amount = Math.Min(paid - recorded, inv.Balance);
         if (amount <= 0) return false;
-        inv.Payments.Add(new Payment { Amount = amount, DateUtc = nowUtc, Note = "Square", Reference = reference });
+        inv.Payments.Add(new Payment { Amount = amount, DateUtc = nowUtc, Note = "Square", Method = "Square", Reference = reference });
         if (inv.Balance <= 0) { inv.Status = "Paid"; inv.PaidUtc = nowUtc; }
         return true;
     }

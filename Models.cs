@@ -24,6 +24,8 @@ public class Project
     public decimal CostRate { get; set; }                  // what an hour costs you (0 = use the default cost rate)
     public DateTime? DueDate { get; set; }                 // local calendar date (never converted to UTC)
     public string Notes { get; set; } = "";
+    public string JobSiteAddress { get; set; } = "";       // where the work happens (often not the billing address)
+    public string JobStatus { get; set; } = "";            // "" (not set) | Lead | Scheduled | In progress | Done
     public List<Milestone> Milestones { get; set; } = new();   // nested on purpose: folder sync carries them with the project
 
     public override string ToString() => Label;
@@ -140,6 +142,8 @@ public class InvoiceLine
     public decimal Rate { get; set; }
     public decimal Amount { get; set; }
     public string Kind { get; set; } = "Time";            // Time | Expense | Custom | Fee
+    /// <summary>What <see cref="Hours"/> counts for a Custom line: "" or "hours" = hours (how every older invoice reads), otherwise a unit such as "each" or "sq ft".</summary>
+    public string Unit { get; set; } = "";
 }
 
 public class Invoice
@@ -151,6 +155,7 @@ public class Invoice
     public string ClientName { get; set; } = "";
     public string ClientEmail { get; set; } = "";
     public string ClientAddress { get; set; } = "";
+    public string JobSiteAddress { get; set; } = "";       // snapshot of the project's job site at issue time; printed on the PDF when set
     public string PoNumber { get; set; } = "";
     public DateTime IssuedUtc { get; set; }
     public DateTime DueUtc { get; set; }

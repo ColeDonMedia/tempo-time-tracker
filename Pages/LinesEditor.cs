@@ -22,12 +22,14 @@ public static class LinesEditor
             var g = new Grid { Margin = new Thickness(0, 0, 0, 6) };
             g.ColumnDefinitions.Add(new ColumnDefinition());
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(64) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(72) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(90) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(86) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             var desc = Ui.Input(line.Description, "Description"); desc.Padding = new Thickness(10, 7, 10, 7);
             var qty = Ui.Input(line.Hours == 0 ? "" : Fmt.Dec(line.Hours), "Qty"); qty.Padding = new Thickness(8, 7, 8, 7); qty.Margin = new Thickness(6, 0, 0, 0);
+            var unit = Ui.Input(line.Unit ?? "", "Unit"); unit.Padding = new Thickness(8, 7, 8, 7); unit.Margin = new Thickness(6, 0, 0, 0); unit.MaxLength = InvoiceService.MaxUnitLength;
             var price = Ui.Input(line.Rate == 0 ? "" : Fmt.Dec(line.Rate), "Price"); price.Padding = new Thickness(8, 7, 8, 7); price.Margin = new Thickness(6, 0, 0, 0);
             var amt = Ui.Text(Fmt.Money(line.Amount), 13, "TextBrush", FontWeights.SemiBold); amt.TextAlignment = TextAlignment.Right; amt.VerticalAlignment = VerticalAlignment.Center; amt.Margin = new Thickness(6, 0, 4, 0);
             System.Windows.Automation.AutomationProperties.SetName(desc, Loc.T("DESCRIPTION"));
@@ -37,7 +39,7 @@ public static class LinesEditor
                 line.Description = desc.Text;
                 Ui.TryDec(qty.Text.Length == 0 ? "0" : qty.Text, out var q);
                 Ui.TryDec(price.Text.Length == 0 ? "0" : price.Text, out var pr);
-                line.Hours = q; line.Rate = pr; line.Kind = "Custom";
+                line.Hours = q; line.Rate = pr; line.Kind = "Custom"; line.Unit = unit.Text.Trim();
                 line.Amount = Math.Round(q * pr, 2);
                 amt.Text = Fmt.Money(line.Amount);
                 changed();
@@ -45,13 +47,15 @@ public static class LinesEditor
             desc.TextChanged += (_, _) => Update();
             qty.TextChanged += (_, _) => Update();
             price.TextChanged += (_, _) => Update();
+            unit.TextChanged += (_, _) => Update();
 
             g.Children.Add(desc);
             Grid.SetColumn(qty, 1); g.Children.Add(qty);
-            Grid.SetColumn(price, 2); g.Children.Add(price);
-            Grid.SetColumn(amt, 3); g.Children.Add(amt);
+            Grid.SetColumn(unit, 2); g.Children.Add(unit);
+            Grid.SetColumn(price, 3); g.Children.Add(price);
+            Grid.SetColumn(amt, 4); g.Children.Add(amt);
             var rm = Ui.IconBtn(Icons.Trash, "Remove", () => { lines.Remove(line); Render(); changed(); }, true);
-            Grid.SetColumn(rm, 4); g.Children.Add(rm);
+            Grid.SetColumn(rm, 5); g.Children.Add(rm);
             return g;
         }
 

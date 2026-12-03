@@ -224,11 +224,19 @@ For a project you charge a set price for, give it a flat fee: *"Add the project 
 
 The assistant cannot lower a flat fee below what is already billed, and cannot change a project that has an Hours, Amount or Retainer budget (do that in Tempo). `get_project` and `list_projects` show `fixed_fee` and `fixed_fee_billed`. In Tempo's own invoice screen you can still bill past a flat fee on purpose; it warns you first.
 
+### Payments and reminders
+
+- *"Dana's Plumbing paid 400 by check for INV-2026-004."* calls **record_payment** (`amount`, optional `method`: Venmo, Stripe, Square, Cash, Check, Bank transfer or Other, optional `date` and `note`). It refuses an amount above what is still owing, a quote and a void invoice. When the payment covers the balance the invoice becomes paid.
+- *"Mark INV-2026-004 as paid."* calls **mark_paid**, which records one payment for exactly what is left. If the invoice is still open in Square, the reply says so: cancel it there if the client paid another way.
+- *"Which invoices are overdue?"* calls **list_overdue**. It uses the same rule as the Receivables card in Tempo (issued, still owing, due before today in your time zone) and also gives totals per currency. It works even with changes switched off.
+- *"Write a reminder for INV-2026-004."* calls **send_reminder**. Despite its name it **only writes the text** (to, subject, body) and returns it. It sends nothing, opens no mail program and changes nothing; use **email_invoice** if you want a draft. It works even with changes switched off.
+- Payments cannot be removed by an assistant. In Tempo, *Mark as unpaid* and *Remove payment* show an Undo, and the payments also stay in *Recently deleted*.
+
 ## Safety
 
 - **Off by default.** Until you tick the checkbox, every tool that changes anything refuses, with a message telling the assistant to ask you to switch it on. Reading still works.
 - **No deleting.** There is no delete tool. Anything you remove yourself in Tempo goes to *Recently deleted* first.
-- **No sending.** Invoices are only ever opened as drafts.
+- **No sending.** Invoices are only ever opened as drafts, and `send_reminder` only writes text.
 - **Limited input.** Dates must be `yyyy-mm-dd`. Names, notes and milestone titles have length limits. Hourly rates must be between 0 and 100000. Email addresses are checked. Invisible control characters are stripped. Tempo accepts no file paths or web addresses from the assistant, and what it sends back names files (for example the invoice PDF) by file name only, never by their full location on your PC. Error messages likewise leave out file locations.
 - **You are told when an assistant fills in a client's email.** If a client already exists without an email address and an assistant adds one, Tempo shows a notification ("An AI assistant set the email for ...") instead of doing it silently. An email address that is already there is never overwritten.
 - **Notes are only added to.** When an assistant updates a project's notes, the new text goes after your existing notes. It cannot overwrite them.
@@ -248,18 +256,22 @@ The assistant cannot lower a flat fee below what is already billed, and cannot c
 | `get_project` | One project in full, with notes and every milestone. Find it by id or name. |
 | `list_unbilled` | Projects that have billable time not yet invoiced. |
 | `list_invoices` | Invoices and quotes with status, totals and balance owed. |
+| `list_overdue` | Overdue invoices with balance and days overdue, plus totals per currency (same rule as the Receivables card). |
+| `send_reminder` | Writes a payment reminder (to, subject, body) for an open invoice. Sends nothing and changes nothing. |
 
 **Changing (needs the checkbox):**
 
 | Tool | What it does |
 |---|---|
-| `add_client` | Adds a client. If a client with the same name exists it is reused. |
-| `add_project` | Adds a project (and its client if new) with rate, optional flat fee (`fixed_fee`), deadline, notes and up to 50 milestones. Skips duplicates. |
-| `update_project` | Changes the deadline or rate, sets a flat fee (`fixed_fee`; never below what is billed, not on Hours/Amount/Retainer budgets), appends notes, adds milestones. |
+| `add_client` | Adds a client, with optional `email`, `phone` and `contact_name` (a billing contact). If a client with the same name exists it is reused, and blank details are filled in. |
+| `add_project` | Adds a project (and its client if new) with rate, optional `job_site_address` and `job_status` (Lead, Scheduled, In progress, Done), optional flat fee (`fixed_fee`), deadline, notes and up to 50 milestones. Skips duplicates. |
+| `update_project` | Changes the deadline or rate, the `job_site_address` and `job_status`, sets a flat fee (`fixed_fee`; never below what is billed, not on Hours/Amount/Retainer budgets), appends notes, adds milestones. |
 | `add_milestone` | Adds one milestone to a project. |
 | `complete_milestone` | Marks a milestone done, or reopens it. |
-| `create_invoice` | Issues an invoice and saves the PDF: a project's unbilled time and expenses, the remaining flat fee, or a flat `amount` (part of a flat fee, or a one-off line with a `description`). Never bills past a flat fee. |
+| `create_invoice` | Issues an invoice and saves the PDF: a client with no project (`client`, `amount`, `description`: a one-off job), a project's unbilled time and expenses, the remaining flat fee, or a flat `amount` (part of a flat fee, or a one-off line with a `description`). Never bills past a flat fee. |
 | `email_invoice` | Opens an email draft with the invoice attached. You press Send. |
+| `record_payment` | Records a payment (`amount`, optional `method`, `date`, `note`) on an issued invoice. Never more than the balance. Marks the invoice paid when nothing is left. |
+| `mark_paid` | Records one payment for exactly what is still owing, and marks the invoice paid. |
 
 There is also one ready-made prompt, **`import_projects_from_email`**, described above.
 

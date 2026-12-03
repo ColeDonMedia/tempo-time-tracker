@@ -50,6 +50,8 @@ public class ProjectsPage : PageBase
         names.Children.Add(Ui.Text(p.Name, 17, "TextBrush", FontWeights.SemiBold));
         var cn = State.ClientName(p);
         names.Children.Add(Ui.Text(string.IsNullOrWhiteSpace(cn) ? Loc.T("No client set") : Loc.F("for {0}", cn), 13, "MutedBrush"));
+        var jobLine = string.Join("  ·  ", new[] { string.IsNullOrEmpty(p.JobStatus) ? "" : Loc.T(p.JobStatus), p.JobSiteAddress.Trim().Replace("\r", "").Replace("\n", ", ") }.Where(x => x.Length > 0));
+        if (jobLine.Length > 0) names.Children.Add(Ui.Text(jobLine, 12.5, "MutedBrush", wrap: true).WithMargin(0, 2, 0, 0));
         Grid.SetColumn(names, 1); top.Children.Add(names);
         var rate = Ui.Pill(Loc.F("{0} / hr", Fmt.Money(p.HourlyRate)), "TextBrush", "FieldBrush");
         Grid.SetColumn(rate, 2); top.Children.Add(rate);
@@ -232,6 +234,10 @@ public class ProjectsPage : PageBase
         // ---- due date, notes, milestones
         var due = Ui.Input(editing?.DueDate is DateTime dd0 ? dd0.ToString("yyyy-MM-dd") : "", "yyyy-mm-dd");
         var notes = Ui.Input(editing?.Notes ?? "", ""); notes.AcceptsReturn = true; notes.MinHeight = 64; notes.TextWrapping = TextWrapping.Wrap; notes.VerticalContentAlignment = VerticalAlignment.Top;
+        var site = Ui.Input(editing?.JobSiteAddress ?? "", "Street, city, postcode");
+        var statusItems = new List<string> { Loc.T("Not set") }; statusItems.AddRange(JobStatuses.All.Select(x => Loc.T(x)));
+        int statusIdx = Math.Max(0, Array.IndexOf(JobStatuses.All, editing?.JobStatus ?? "") + 1);
+        var status = Ui.Combo(statusItems, statusItems[statusIdx]);
         var msRows = new List<MilestoneRow>();
         var msList = new StackPanel();
         void AddMilestoneRow(Milestone? m)
@@ -273,6 +279,8 @@ public class ProjectsPage : PageBase
         body.Children.Add(bill.WithMargin(0, 0, 0, 14));
         body.Children.Add(Ui.Field("BUDGET TYPE", bt));
         body.Children.Add(bvRow);
+        body.Children.Add(Ui.Field("JOB STATUS", status));
+        body.Children.Add(Ui.Field("JOB SITE ADDRESS", site));
         body.Children.Add(Ui.Field("DUE DATE", due));
         body.Children.Add(Ui.Field("MILESTONES", msBox));
         body.Children.Add(Ui.Field("NOTES", notes));
@@ -309,6 +317,7 @@ public class ProjectsPage : PageBase
             p.Name = name.Text.Trim(); p.ClientId = client.Id; p.Client = client.Name; p.ClientEmail = client.Email; p.ClientAddress = client.Address;
             p.HourlyRate = Math.Round(r, 2); p.Color = color; p.Billable = bill.IsChecked == true; p.CostRate = Math.Round(cr, 2);
             p.BudgetType = type; p.BudgetValue = type == "None" ? 0 : bval; p.BudgetPeriod = period;
+            p.JobSiteAddress = site.Text.Trim(); p.JobStatus = status.SelectedIndex <= 0 ? "" : JobStatuses.All[status.SelectedIndex - 1];
             p.DueDate = dueV; p.Notes = notes.Text.Trim(); p.Milestones = keep.Select(k => k.Row.Apply(k.Title, k.Date)).ToList();
             if (editing == null) State.Data.Projects.Add(p);
             State.Notify();

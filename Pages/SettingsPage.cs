@@ -477,6 +477,7 @@ public class SettingsPage : PageBase
         bd.Children.Add(row);
         bd.Children.Add(venmoErr);
         bd.Children.Add(venmoDefault.WithMargin(0, 0, 0, 6));
+        bd.Children.Add(Ui.Text(Venmo.BusinessHint, 12, "FaintBrush", wrap: true).WithMargin(0, 0, 0, 6));
         bd.Children.Add(Ui.Text("Only your public Venmo username is saved. Venmo can't tell Tempo when you're paid, so mark invoices paid yourself.", 12, "FaintBrush", wrap: true).WithMargin(0, 0, 0, 14));
     }
 
