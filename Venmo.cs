@@ -23,13 +23,19 @@ public static class Venmo
         return ProfileLink(username) + "?txn=pay&amount=" + amount.ToString("F2", CultureInfo.InvariantCulture) + "&note=" + Uri.EscapeDataString("Invoice " + invoiceNumber);
     }
 
-    /// <summary>The pay link a new invoice starts with, once its total is known: a Venmo link when that default is chosen (USD, valid username), else the default pay link.</summary>
-    public static string DefaultPayLink(AppSettings s, Invoice inv)
+    /// <summary>The pay link a new invoice starts with, once its total is known: the Venmo marker link when chosen, else the default pay link.</summary>
+    public static string DefaultPayLink(AppSettings s, Invoice inv) => DefaultPayLink(s, inv.Currency);
+
+
+    /// <summary>The amount-less link Tempo stores on an invoice. The amount is added from the current balance whenever the link is shown (see PayLinks).</summary>
+    public static string? MarkerLink(string? username) => ProfileLink(username) is { } p ? p + "?txn=pay" : null;
+
+    /// <summary>The pay link a new invoice starts with: the Venmo marker when that default is chosen (USD, valid username), else the default pay link.</summary>
+    public static string DefaultPayLink(AppSettings s, string currency)
     {
-        if (s.DefaultPayLinkVenmo && Link(s.VenmoUsername, inv.GrandTotal, inv.Currency, inv.Number) is { } v) return v;
+        if (s.DefaultPayLinkVenmo && string.Equals(currency, "USD", StringComparison.OrdinalIgnoreCase) && MarkerLink(s.VenmoUsername) is { } m) return m;
         return SafeOpen.IsPayLink(s.DefaultPayLink) ? s.DefaultPayLink : "";
     }
-
     /// <summary>True when the link was made by <see cref="Link"/> (so Tempo may recompute it when the total changes).</summary>
     public static bool IsVenmoPayLink(string? link)
     {

@@ -77,6 +77,17 @@ public static class DemoData
         foreach (var s in d.Sessions.Where(x => x.Task == "Client call")) s.Billable = false;
         d.Invoices[1].Payments.Add(new Payment { DateUtc = DateTime.UtcNow.AddDays(-10), Amount = 300m, Note = "Deposit" });
         d.Invoices[1].PayLink = "https://pay.example.com/invoice/INV-2026-002";
+        d.Invoices[1].SentUtc = DateTime.UtcNow.AddDays(-20);   // sent, a week past due: the Reminders due card shows it
+        d.Settings.PaymentReminders = true;
+        var soon = new Invoice
+        {
+            Number = "INV-2026-003", ProjectId = "p2", ProjectName = d.Projects.First(x => x.Id == "p2").Name, ClientName = d.Projects.First(x => x.Id == "p2").Client, Status = "Issued",
+            IssuedUtc = DateTime.UtcNow.AddDays(-12), DueUtc = DateTime.UtcNow.AddDays(2), SentUtc = DateTime.UtcNow.AddDays(-11), TimeZoneId = State.Tz.Id, Currency = d.Settings.CurrencyCode,
+            Lines = { new InvoiceLine { Description = "Site build, milestone 2", Hours = 10m, Rate = 95m, Amount = 950m } },
+            StudioName = d.Billing.Name, StudioEmail = d.Billing.Email, Note = d.Billing.Note,
+        };
+        InvoiceService.ApplyTotals(soon);
+        d.Invoices.Add(soon);
         d.Settings.VenmoUsername = "tempo-studio";   // shows the Use Venmo button and the Venmo fields in Settings
         d.Invoices.Add(new Invoice
         {
@@ -87,7 +98,7 @@ public static class DemoData
         InvoiceService.ApplyTotals(d.Invoices[^1]);
         d.Recurring.Add(new RecurringInvoice { Name = "Monthly retainer", ProjectId = "p2", Frequency = "Monthly", NextRun = today.AddDays(12), Lines = { new InvoiceLine { Description = "Website care plan", Hours = 1, Rate = 450, Amount = 450, Kind = "Custom" } } });
         State.Normalize();
-        d.InvoiceCounter = 3;
+        d.InvoiceCounter = 4;
         d.InvoiceNumber = State.NextInvoiceNumber();
         State.Save();
     }

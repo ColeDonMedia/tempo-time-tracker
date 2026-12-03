@@ -40,6 +40,24 @@ public static class SquareSync
 
     static string Inv(decimal d) => d.ToString("0.####", CultureInfo.InvariantCulture);
 
+    /// <summary>
+    /// The reminders Square would send, as days from the due date. Only when the person allowed Square reminders (SquareReminders) and reminders are on.
+    /// Counted from the due date Square will actually get (clamped to today), and any reminder that would already be in the past is left out.
+    /// </summary>
+    public static List<int> ReminderOffsets(Invoice inv, AppSettings s, DateTime todayLocal)
+    {
+        if (!s.PaymentReminders || !s.SquareReminders) return new();
+        var due = DateTime.ParseExact(DueDate(inv, todayLocal), "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        return PaymentReminders.Schedule(s).Where(d => due.AddDays(d) >= todayLocal.Date).ToList();
+    }
+
+    /// <summary>The dates those reminders fall on (for the confirmation dialog).</summary>
+    public static List<DateTime> ReminderDates(Invoice inv, AppSettings s, DateTime todayLocal)
+    {
+        var due = DateTime.ParseExact(DueDate(inv, todayLocal), "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        return ReminderOffsets(inv, s, todayLocal).Select(d => due.AddDays(d)).ToList();
+    }
+
     public static string DueDate(Invoice inv, DateTime todayLocal)
     {
         TimeZoneInfo tz;
@@ -142,7 +160,7 @@ public static class SquareSync
         if (settings != null)
         {
             // Square sends these itself, relative to the due date (negative = before). Kept inside -30..60 days and 5 reminders (see PaymentReminders.Schedule).
-            var reminders = PaymentReminders.Schedule(settings).Select(d => (object)new Dictionary<string, object>
+            var reminders = ReminderOffsets(inv, settings, todayLocal).Select(d => (object)new Dictionary<string, object>
             {
                 ["relative_scheduled_days"] = d,
                 ["message"] = Cap(Loc.FFor(inv.Language, d < 0 ? "Reminder: invoice {0} is due soon." : d == 0 ? "Reminder: invoice {0} is due today." : "Reminder: invoice {0} is overdue.", inv.Number), 1000),

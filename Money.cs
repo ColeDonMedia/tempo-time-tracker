@@ -83,9 +83,22 @@ public static class InvoiceEmail
             subject = F("Invoice {0} from {1}", inv.Number, from);
             sb.AppendLine(F("Please find attached invoice {0} for {1}, due on {2}.", inv.Number, balance, due));
         }
-        if (!string.IsNullOrWhiteSpace(inv.PayLink)) sb.AppendLine().AppendLine(F("You can pay online here: {0}", StripeSync.WithReference(inv.PayLink, inv.Number)));
-        else if (!string.IsNullOrWhiteSpace(inv.PaymentInstructions)) sb.AppendLine().AppendLine(inv.PaymentInstructions.Trim());
+        var payUrl = PayLinks.ForInvoice(inv);
+        if (payUrl.Length > 0) sb.AppendLine().AppendLine(F("You can pay online here: {0}", payUrl));
+        else if (string.IsNullOrWhiteSpace(inv.PayLink) && !string.IsNullOrWhiteSpace(inv.PaymentInstructions)) sb.AppendLine().AppendLine(inv.PaymentInstructions.Trim());
         sb.AppendLine().AppendLine(T("Thank you!")).AppendLine(from);
-        return (inv.ClientEmail.Trim(), subject, sb.ToString());
+        return (InvoiceContacts.EmailFor(inv, State.Data), subject, sb.ToString());
+    }
+
+    /// <summary>
+    /// Records what a person did with the compose window. Only a draft that was actually made counts: a cancelled one changes nothing.
+    /// A reminder counts once (RemindersSent, LastReminderUtc); a plain invoice email marks the invoice sent (the first time is kept).
+    /// </summary>
+    public static bool Record(Invoice inv, MailResult result, bool reminder, DateTime nowUtc)
+    {
+        if (result == MailResult.Cancelled) return false;
+        if (reminder) { inv.RemindersSent++; inv.LastReminderUtc = nowUtc; }
+        else inv.SentUtc ??= nowUtc;
+        return true;
     }
 }

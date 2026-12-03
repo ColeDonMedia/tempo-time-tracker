@@ -77,7 +77,7 @@ public sealed class TrayService : IDisposable
             if (ev == WM_LBUTTONUP) { Show(); handled = true; }
             else if (ev == WM_RBUTTONUP) { ShowMenu(); handled = true; }
             else if (ev == NIN_BALLOONUSERCLICK) { var a = balloonClick; balloonClick = null; a?.Invoke(); handled = true; }
-            else if (ev == NIN_BALLOONTIMEOUT) { balloonClick = null; handled = true; }
+            else if (ev == NIN_BALLOONTIMEOUT) { handled = true; }   // the action stays: it can still be clicked from the Action Center
         }
         return IntPtr.Zero;
     }
@@ -130,7 +130,7 @@ public sealed class TrayService : IDisposable
     /// <summary>A Windows notification from the tray icon (used for reminders while the window is hidden).</summary>
     public void Balloon(string title, string text, Action? onClick = null)
     {
-        balloonClick = onClick;   // run when the person clicks the notification itself
+        if (onClick != null) balloonClick = onClick;   // run when the person clicks the notification itself; a plain balloon never clears a pending action
         var d = Data(lastText.Length > 0 ? lastText : "Tempo");
         d.uFlags |= 0x10; // NIF_INFO
         d.szInfoTitle = title.Length > 63 ? title[..63] : title;

@@ -342,11 +342,12 @@ public static class IntegrationClient
                 // the answer may have been lost after Square did send it: look before reporting a failure
                 var (st, _, _) = await GetSquareInvoice(http, token, inv.SquareInvoiceId);
                 if (st == null || st.Status == "DRAFT") return e;
-                SquareSync.Apply(inv, st, DateTime.UtcNow); State.Notify();
+                SquareSync.Apply(inv, st, DateTime.UtcNow); inv.SentUtc ??= DateTime.UtcNow; State.Notify();
                 return null;
             }
             if (SquareSync.ParseInvoice(b) is { } sent && sent.Id == inv.SquareInvoiceId) SquareSync.Apply(inv, sent, DateTime.UtcNow);
             else inv.SquareStatus = "UNPAID";
+            inv.SentUtc ??= DateTime.UtcNow;   // a person confirmed the send
             State.Notify();
             return null;
         }

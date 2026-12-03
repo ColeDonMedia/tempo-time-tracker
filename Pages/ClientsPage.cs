@@ -157,12 +157,14 @@ public class ClientsPage : PageBase
             if (!string.IsNullOrWhiteSpace(terms.Text)) { if (!int.TryParse(terms.Text, out var dd) || dd is < 0 or > 365) { Dialogs.SetError(err, "Due days should be a number from 0 to 365."); return false; } termsV = dd; }
 
             var c = editing ?? new Client();
+            var oldEmail = editing?.Email ?? "";
             c.Name = name.Text.Trim(); c.Email = email.Text.Trim(); c.Address = address.Text.Trim(); c.TaxId = taxId.Text.Trim(); c.Notes = notes.Text.Trim();
             c.DefaultRate = rateV; c.TaxPercent = taxV; c.PaymentTermsDays = termsV; c.ReverseCharge = rc.IsChecked == true;
             c.Currency = (string)cur.SelectedItem == defaultCur ? "" : (string)cur.SelectedItem;
             if (editing == null) d.Clients.Add(c);
             // keep the text copy on each project (and its contact details) in step with the client record
             foreach (var p in d.Projects.Where(p => p.ClientId == c.Id)) { p.Client = c.Name; p.ClientEmail = c.Email; p.ClientAddress = c.Address; }
+            if (editing != null && !string.Equals(oldEmail, c.Email, StringComparison.Ordinal)) InvoiceContacts.Propagate(d, c.Id, c.Email);
             State.Notify();
             State.Toast(editing == null ? Loc.F("Client “{0}” created", c.Name) : "Client updated");
             result = c;

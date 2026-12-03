@@ -58,7 +58,7 @@ public static class InvoiceService
         {
             Kind = kind, Number = quote ? NextQuoteNumber() : d.InvoiceNumber, From = first, To = today, Grouping = s.InvoiceGrouping,
             DueDays = c?.PaymentTermsDays ?? (quote ? 30 : s.PaymentTermsDays), TaxLabel = s.TaxLabel, TaxPercent = c?.TaxPercent ?? s.DefaultTaxPercent,
-            ReverseCharge = c?.ReverseCharge == true, Note = d.Billing.Note, PayLink = SafeOpen.IsPayLink(s.DefaultPayLink) ? s.DefaultPayLink : "",
+            ReverseCharge = c?.ReverseCharge == true, Note = d.Billing.Note, PayLink = Venmo.DefaultPayLink(s, string.IsNullOrEmpty(c?.Currency) ? s.CurrencyCode : c!.Currency),
             Template = s.InvoiceTemplate, IncludeTime = !fixedProject, IncludeExpenses = true,
             FixedFee = fixedProject && FixedFeeRemaining(p) is > 0m and var rest ? rest : null,
         };
@@ -283,6 +283,8 @@ public static class InvoiceService
         return Make(n);
     }
 
+    public static string PayQrFileName(Invoice inv) => SafeName(inv.Number) + "-pay.png";
+
     public static string SafeName(string s)
     {
         foreach (var c in Path.GetInvalidFileNameChars()) s = s.Replace(c, '-');
@@ -447,9 +449,9 @@ public static class InvoiceService
 
         // ---- payment details, pay link + QR, note ----
         y += 14;
-        bool hasPay = !quote && !string.IsNullOrWhiteSpace(inv.PayLink);
-        // Stripe payment links carry the invoice number, so Tempo can match the payment back to this invoice
+        // Stripe payment links carry the invoice number, so Tempo can match the payment back to this invoice; Venmo links carry the balance
         var payUrl = PayQr.Url(inv);
+        bool hasPay = !quote && payUrl.Length > 0;
         double qrSize = 84;
         if (!string.IsNullOrWhiteSpace(inv.PaymentInstructions) || hasPay)
         {

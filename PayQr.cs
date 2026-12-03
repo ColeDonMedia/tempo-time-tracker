@@ -6,10 +6,10 @@ public static class PayQr
     public const int QuietZone = 4;   // modules of white around the code (the QR spec asks for 4)
 
     /// <summary>The address the QR encodes: the pay link, tagged with the invoice number the same way the PDF does.</summary>
-    public static string Url(Invoice inv) => StripeSync.WithReference(inv.PayLink ?? "", inv.Number);
+    public static string Url(Invoice inv) => PayLinks.ForInvoice(inv);
 
     /// <summary>The QR matrix for an invoice, or null when it has no pay link or the link is too long for the encoder.</summary>
-    public static bool[,]? Matrix(Invoice inv) => string.IsNullOrWhiteSpace(inv.PayLink) ? null : QrCode.Encode(Url(inv));
+    public static bool[,]? Matrix(Invoice inv) => Url(inv) is { Length: > 0 } u ? QrCode.Encode(u) : null;
 
     /// <summary>Whole pixels per module so the code fills about <paramref name="targetPx"/> pixels (never below 1), quiet zone included.</summary>
     public static int Scale(int modules, int targetPx, int quiet = QuietZone) => Math.Max(1, targetPx / (modules + 2 * quiet));

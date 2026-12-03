@@ -243,6 +243,23 @@ public static partial class SelfTest
             var expOnly = Tool("create_invoice", "{\"project\":\"Flat site\",\"client\":\"Orbit Labs\"}");
             Check("mcp create_invoice: a fully billed project still bills its unbilled expenses", !expOnly.IsError && State.Data.Invoices.Last().Lines.Count == 1 && State.Data.Invoices.Last().Lines[0].Kind == "Expense", expOnly.Text);
 
+            // item 14: raising a fixed fee once anything is billed is refused; the rest stays as it was
+            var raise = Tool("update_project", "{\"project\":\"Flat site\",\"fixed_fee\":2500}");
+            Check("mcp update_project: raising the fixed fee on a billed project is refused and changes nothing", raise.IsError && raise.Text.Contains("Change the fixed fee in Tempo.") && flat.BudgetValue == 2000m, raise.Text);
+            Check("mcp update_project: the same fee is accepted; raising an unbilled one is still allowed",
+                  !Tool("update_project", "{\"project\":\"Flat site\",\"fixed_fee\":2000}").IsError && flat.BudgetValue == 2000m
+                  && !Tool("update_project", "{\"project\":\"Logo\",\"fixed_fee\":900}").IsError && logo.BudgetValue == 900m
+                  && !Tool("update_project", "{\"project\":\"Logo\",\"fixed_fee\":750}").IsError && logo.BudgetValue == 750m);
+
+            // item 9: MCP create_invoice gets the Venmo default like the app does
+            var oldVu = s.VenmoUsername; var oldDv = s.DefaultPayLinkVenmo;
+            s.VenmoUsername = "acme5"; s.DefaultPayLinkVenmo = true;
+            var vproj = new Project { Name = "Venmo job", Client = "Orbit Labs", ClientId = State.Data.Clients.First(c => c.Name == "Orbit Labs").Id, HourlyRate = 100 }; State.Data.Projects.Add(vproj);
+            State.Data.Sessions.Add(S(vproj.Id, 2, 100, true, 1));
+            var vres = Tool("create_invoice", "{\"project\":\"Venmo job\",\"client\":\"Orbit Labs\"}");
+            Check("mcp create_invoice: the Venmo default applies (amount-less marker link) on a USD invoice", !vres.IsError && State.Data.Invoices.Last().PayLink == "https://venmo.com/acme5?txn=pay", vres.Text + "|" + State.Data.Invoices.Last().PayLink);
+            s.VenmoUsername = oldVu; s.DefaultPayLinkVenmo = oldDv;
+
             // create_invoice on a non-fixed project: a one-off flat line
             var hrly = new Project { Name = "Hourly job", Client = "Orbit Labs", ClientId = State.Data.Clients.First(c => c.Name == "Orbit Labs").Id, HourlyRate = 100 }; State.Data.Projects.Add(hrly);
             var hs = S(hrly.Id, 2, 100, true, 1); State.Data.Sessions.Add(hs);
@@ -272,7 +289,8 @@ public static partial class SelfTest
             // update_project below what is billed
             var ulow = Tool("update_project", "{\"project\":\"Flat site\",\"fixed_fee\":1500}");
             Check("mcp update_project: a fixed fee below what is already billed is refused and unchanged", ulow.IsError && ulow.Text.Contains("already billed") && flat.BudgetValue == 2000m, ulow.Text);
-            Check("mcp update_project: raising the fixed fee works and re-opens the remainder", !Tool("update_project", "{\"project\":\"Flat site\",\"fixed_fee\":2600}").IsError && flat.BudgetValue == 2600m && InvoiceService.FixedFeeRemaining(flat) == 600m);
+            // Changed with item 14 (SEC-4): once a fixed fee is billed, MCP may no longer raise it (it used to).
+            Check("mcp update_project: raising a billed fixed fee is refused (change it in Tempo) and the fee stays", Tool("update_project", "{\"project\":\"Flat site\",\"fixed_fee\":2600}").IsError && flat.BudgetValue == 2000m);
 
             // ---------- inbox (a running Tempo window picks up requests) ----------
             var guid = Guid.NewGuid().ToString("N");

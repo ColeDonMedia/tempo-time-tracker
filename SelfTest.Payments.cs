@@ -9,6 +9,10 @@ public static partial class SelfTest
         PayQrTests();
         ReminderEmailTests();
         ReminderNoticeTests();
+        ReminderModelTests();
+        PayLinkResolverTests();
+        ContactAndReceivableTests();
+        SquareReminderTests();
     }
 
     static void ReminderNoticeTests()
@@ -18,7 +22,7 @@ public static partial class SelfTest
         {
             var utc = TimeZoneInfo.Utc;
             var s = new AppSettings { PaymentReminders = true };
-            Invoice Inv(string no, DateTime dueUtc, string email = "ap@acme.example") => new() { Number = no, ClientName = "Acme", ClientEmail = email, Kind = "Invoice", Status = "Issued", Total = 100m, DueUtc = dueUtc };
+            Invoice Inv(string no, DateTime dueUtc, string email = "ap@acme.example") => new() { Number = no, ClientName = "Acme", ClientEmail = email, Kind = "Invoice", Status = "Issued", Total = 100m, DueUtc = dueUtc, SentUtc = U(2026, 10, 1, 9) };
             var due = U(2026, 11, 20, 12);
             var i = Inv("INV-12", due);
             Check("notice: upcoming reads 'is due in 3 days'", PaymentReminders.Message(new(i, new(ReminderKind.Upcoming, 3))) == "INV-12 for Acme is due in 3 days", PaymentReminders.Message(new(i, new(ReminderKind.Upcoming, 3))));
@@ -35,9 +39,9 @@ public static partial class SelfTest
             var pending = PaymentReminders.Pending(list, s, U(2026, 11, 20, 9), utc);
             Check("notice: only the unpaid invoice with a reminder due is picked", pending.Count == 1 && pending[0].Invoice.Number == "INV-1" && pending[0].Due.Kind == ReminderKind.DueToday, pending.Count.ToString());
             Check("notice: nothing is picked while reminders are off", PaymentReminders.Pending(list, new AppSettings(), U(2026, 11, 20, 9), utc).Count == 0);
-            PaymentReminders.MarkPrompted(pending, U(2026, 11, 20, 9));
-            Check("notice: marking records the nudge", list[0].LastReminderPromptUtc == U(2026, 11, 20, 9) && list[0].RemindersSent == 0);
-            Check("notice: a nudge already shown is not repeated", PaymentReminders.Pending(list, s, U(2026, 11, 20, 15), utc).Count == 0);
+            var local = new ReminderLocal(); local.MarkNoticed(list[0].Id, U(2026, 11, 20, 9));
+            Check("notice: noticing is recorded on this device only, the invoice is untouched", local.NoticedUtc(list[0].Id) == U(2026, 11, 20, 9) && list[0].RemindersSent == 0 && list[0].LastReminderUtc == null);
+            Check("notice: a nudge already shown today is not shown again (but the reminder stays due)", PaymentReminders.Notices(PaymentReminders.Pending(list, s, U(2026, 11, 20, 15), utc, local), local, U(2026, 11, 20, 15), utc).Count == 0 && PaymentReminders.Pending(list, s, U(2026, 11, 20, 15), utc, local).Count == 1);
         }
         finally { Loc.Set(keepLang); }
     }
@@ -74,7 +78,7 @@ public static partial class SelfTest
         Check("venmo: profile link", Venmo.ProfileLink("@acme-studio") == "https://venmo.com/acme-studio" && Venmo.ProfileLink("no") == null && SafeOpen.IsPayLink(Venmo.ProfileLink("acme5") ?? "x"));
         var dv = new AppSettings { VenmoUsername = "@acme5", DefaultPayLinkVenmo = true, DefaultPayLink = "https://buy.stripe.com/x" };
         var dvInv = new Invoice { Number = "INV-9", Currency = "USD", Total = 80m, LateFeeAmount = 5m };
-        Check("venmo default: a USD invoice gets a Venmo link for its total (late fee included)", Venmo.DefaultPayLink(dv, dvInv) == "https://venmo.com/acme5?txn=pay&amount=85.00&note=Invoice%20INV-9", Venmo.DefaultPayLink(dv, dvInv));
+        Check("venmo default: a USD invoice gets an amount-less Venmo link; the amount (balance, late fee included) is added when the link is shown", Venmo.DefaultPayLink(dv, dvInv) == "https://venmo.com/acme5?txn=pay" && PayLinks.ForInvoice(new Invoice { Number = "INV-9", Currency = "USD", Total = 80m, LateFeeAmount = 5m, PayLink = Venmo.DefaultPayLink(dv, dvInv) }) == "https://venmo.com/acme5?txn=pay&amount=85.00&note=Invoice%20INV-9", Venmo.DefaultPayLink(dv, dvInv));
         Check("venmo default: a non-USD invoice falls back to the default pay link", Venmo.DefaultPayLink(dv, new Invoice { Number = "INV-9", Currency = "EUR", Total = 80m }) == "https://buy.stripe.com/x");
         dv.DefaultPayLinkVenmo = false;
         Check("venmo default: with the Venmo default off the default pay link is used (invalid ones give none)", Venmo.DefaultPayLink(dv, dvInv) == "https://buy.stripe.com/x" && Venmo.DefaultPayLink(new AppSettings { DefaultPayLink = "http://nope" }, dvInv) == "");
@@ -120,7 +124,7 @@ public static partial class SelfTest
     {
         var utc = TimeZoneInfo.Utc;
         var s = new AppSettings { PaymentReminders = true };   // defaults: 3 days before, on the due date, every 7 days overdue, max 5
-        Invoice Inv(DateTime dueUtc) => new() { Number = "INV-12", ClientName = "Acme", Kind = "Invoice", Status = "Issued", Total = 100m, DueUtc = dueUtc };
+        Invoice Inv(DateTime dueUtc) => new() { Number = "INV-12", ClientName = "Acme", Kind = "Invoice", Status = "Issued", Total = 100m, DueUtc = dueUtc, SentUtc = U(2026, 10, 1, 9) };
         var due = U(2026, 11, 20, 12);   // due Nov 20
 
         Check("reminders: defaults are off, 3 days before, on the due date, every 7 days, max 5",
@@ -143,11 +147,11 @@ public static partial class SelfTest
         Check("reminders: overdue every-N 0 means none", PaymentReminders.Due(i0, new AppSettings { PaymentReminders = true, ReminderEveryDaysOverdue = 0 }, U(2026, 12, 30, 9), utc) == null);
 
         // no repeat inside the same step: the nudge is recorded
-        var n = Inv(due); n.LastReminderPromptUtc = U(2026, 11, 17, 9);
-        Check("reminders: no repeat within the same step (nudge recorded)", PaymentReminders.Due(n, s, U(2026, 11, 17, 15), utc) == null && PaymentReminders.Due(n, s, U(2026, 11, 19, 9), utc) == null);
-        Check("reminders: the next step still fires after an earlier nudge", PaymentReminders.Due(n, s, U(2026, 11, 20, 9), utc) is { Kind: ReminderKind.DueToday });
-        var od = Inv(due); od.LastReminderPromptUtc = U(2026, 11, 27, 9);
-        Check("reminders: an overdue nudge waits another full cadence", PaymentReminders.Due(od, s, U(2026, 12, 3, 9), utc) == null && PaymentReminders.Due(od, s, U(2026, 12, 4, 9), utc) is { Kind: ReminderKind.Overdue, Days: 14 });
+        var n = Inv(due); var nLocal = new ReminderLocal(); nLocal.Snooze(n.Id, U(2026, 11, 17, 9));
+        Check("reminders: no repeat within the same step (snoozed)", PaymentReminders.Due(n, s, U(2026, 11, 17, 15), utc, nLocal) == null && PaymentReminders.Due(n, s, U(2026, 11, 19, 9), utc, nLocal) == null);
+        Check("reminders: the next step still fires after an earlier snooze", PaymentReminders.Due(n, s, U(2026, 11, 20, 9), utc, nLocal) is { Kind: ReminderKind.DueToday });
+        var od = Inv(due); var odLocal = new ReminderLocal(); odLocal.Snooze(od.Id, U(2026, 11, 27, 9));
+        Check("reminders: a snoozed overdue step waits another full cadence", PaymentReminders.Due(od, s, U(2026, 12, 3, 9), utc, odLocal) == null && PaymentReminders.Due(od, s, U(2026, 12, 4, 9), utc, odLocal) is { Kind: ReminderKind.Overdue, Days: 14 });
 
         // manual reminders count and reset the cadence
         var man = Inv(due); man.LastReminderUtc = U(2026, 11, 30, 9); man.RemindersSent = 1;
@@ -201,7 +205,8 @@ public static partial class SelfTest
         // the Square invoice body carries those reminders on its payment request
         System.Text.Json.JsonElement J(string json) => System.Text.Json.JsonDocument.Parse(json).RootElement;
         var sq = new Invoice { Id = "0123456789abcdef0123456789abcdef", Number = "INV-12", Currency = "USD", Status = "Issued", ClientName = "Acme", ClientEmail = "ap@acme.example", TimeZoneId = "UTC", DueUtc = U(2026, 12, 1, 12) };
-        var pr = J(SquareSync.InvoiceBody(sq, "L1", "O1", "C1", "ik", new DateTime(2026, 11, 18), s)).GetProperty("invoice").GetProperty("payment_requests")[0];
+        var sqs = new AppSettings { PaymentReminders = true, SquareReminders = true };
+        var pr = J(SquareSync.InvoiceBody(sq, "L1", "O1", "C1", "ik", new DateTime(2026, 11, 18), sqs)).GetProperty("invoice").GetProperty("payment_requests")[0];
         var rem = pr.TryGetProperty("reminders", out var rm) ? rm : default;
         Check("square reminders: five reminders, days relative to the due date, each with a message",
               rem.ValueKind == System.Text.Json.JsonValueKind.Array && rem.GetArrayLength() == 5

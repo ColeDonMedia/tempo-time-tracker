@@ -35,6 +35,28 @@ public class OverviewPage : PageBase
         Add(Ui.Metric("Active projects", State.ActiveProjects.Count().ToString(), "clients & brands"), true);
         root.Children.Add(metrics);
 
+        // ---- what clients owe ----
+        var owed = Receivables.Totals(d.Invoices, DateTime.UtcNow, State.Tz);
+        var due = InvoicesPage.RemindersDue();
+        if (owed.Count > 0 || due.Count > 0)
+        {
+            var money = new UniformGrid { Columns = 4, Margin = new Thickness(0, 0, 0, 18) };
+            void AddMoney(Border b, bool last = false) { b.Margin = new Thickness(0, 0, last ? 0 : 14, 0); money.Children.Add(b); }
+            string Join(Func<ReceivableRow, decimal> amt, Func<ReceivableRow, bool> has) =>
+                string.Join("  ·  ", owed.Where(has).Select(r => Fmt.Money(amt(r), r.Currency)).DefaultIfEmpty(Fmt.Money(0)));
+            int outN = owed.Sum(r => r.OutstandingCount), odN = owed.Sum(r => r.OverdueCount);
+            AddMoney(Ui.Metric("Outstanding", Join(r => r.Outstanding, _ => true), Loc.N(outN, "{0} unpaid invoice", "{0} unpaid invoices"), "WarnBrush"));
+            AddMoney(Ui.Metric("Overdue", Join(r => r.Overdue, r => r.OverdueCount > 0), odN == 0 ? Loc.T("nothing late") : Loc.N(odN, "{0} invoice past due", "{0} invoices past due"), odN == 0 ? "GoodBrush" : "DangerBrush"));
+            if (due.Count > 0)
+            {
+                var link = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                link.Children.Add(Ui.Text(Loc.N(due.Count, "{0} reminder due", "{0} reminders due"), 15, "TextBrush", FontWeights.SemiBold));
+                link.Children.Add(Ui.Btn("Review reminders", () => { InvoicesPage.SetTab("Invoices"); MainWindow.Instance.Navigate("Invoices"); }, "GlassButton").WithMargin(0, 8, 0, 0));
+                AddMoney(Ui.Card(link), true);
+            }
+            root.Children.Add(money);
+        }
+
         // ---- timer + week ----
         var row = new Grid { Margin = new Thickness(0, 0, 0, 18) };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });

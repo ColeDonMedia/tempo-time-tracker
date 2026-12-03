@@ -53,6 +53,7 @@ public class InvoicesPage : PageBase
             ? Ui.Header("Invoices", subtitle, Ui.Btn("New recurring invoice", () => EditRecurring(null), "PrimaryButton", Icons.Plus))
             : Ui.Header("Invoices", subtitle, Ui.Btn("Billing details", () => MainWindow.Instance.Navigate("Settings"), "GhostButton")));
         root.Children.Add(Ui.Tabs(Tabs, Array.IndexOf(Tabs, tab), i => { tab = Tabs[i]; Build(); }));
+        if (tab == "Invoices" && RemindersCard() is { } remindersCard) root.Children.Add(remindersCard);
 
         if (tab == "Recurring") { BuildRecurring(root); Content = root; building = false; return; }
 
@@ -72,7 +73,7 @@ public class InvoicesPage : PageBase
         note = Ui.Input(d.Billing.Note, "Thank you for your business.");
         payLink = Ui.Input(s.DefaultPayLink, "https://…");
         payAuto = !IsQuote && s.DefaultPayLinkVenmo && Venmo.IsValidUsername(s.VenmoUsername);
-        useVenmo = Ui.Btn("Use Venmo", () => { payAuto = true; payLink.Text = Venmo.Link(s.VenmoUsername, LastTotal, LastCurrency, number.Text.Trim()) ?? payLink.Text; }, "GlassButton");
+        useVenmo = Ui.Btn("Use Venmo", () => { payAuto = true; payLink.Text = Venmo.MarkerLink(s.VenmoUsername) ?? payLink.Text; }, "GlassButton");
         venmoNote = Ui.Text("", 12, "FaintBrush", wrap: true);
         includeTime = Ui.Check("Include tracked time", true);
         includeExpenses = Ui.Check("Include billable expenses", true);
@@ -282,13 +283,13 @@ public class InvoicesPage : PageBase
         return u.Length > 0 && (link ?? "").Trim().StartsWith("https://venmo.com/" + u + "?", StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>Keeps a Venmo link Tempo filled in matching the draft total. Returns true when the field changed.</summary>
+    /// <summary>Fills the amount-less Venmo link when that default is on (the amount is added from the balance whenever the link is shown). Returns true when the field changed.</summary>
     bool SyncVenmoLink(Invoice inv)
     {
         LastTotal = inv.GrandTotal; LastCurrency = inv.Currency;
         if (IsQuote || !Venmo.IsValidUsername(State.Data.Settings.VenmoUsername)) return false;
         if (!payAuto && !OurVenmoLink(payLink.Text)) return false;
-        var want = Venmo.Link(State.Data.Settings.VenmoUsername, inv.GrandTotal, inv.Currency, inv.Number);
+        var want = inv.GrandTotal > 0 && inv.Currency.Equals("USD", StringComparison.OrdinalIgnoreCase) ? Venmo.MarkerLink(State.Data.Settings.VenmoUsername) : null;
         if (want == null || want == payLink.Text) return false;
         syncingPay = true; try { payLink.Text = want; } finally { syncingPay = false; }
         return true;
@@ -391,13 +392,14 @@ public class InvoicesPage : PageBase
                 Tot($"{Loc.T(tl.Label)} ({Fmt.Dec(tl.Percent)}%)", Fmt.Money(InvoiceService.TaxFor(taxable, tl.Percent), inv.Currency));
             if (inv.ReverseCharge) Tot(Loc.T("VAT reverse charge"), Fmt.Money(0, inv.Currency));
             Tot(IsQuote ? Loc.T("Total").ToUpperInvariant() : Loc.T("TOTAL DUE"), Fmt.Money(inv.GrandTotal, inv.Currency), true);
-            if (!IsQuote && !string.IsNullOrWhiteSpace(inv.PayLink))
+            var shownPay = IsQuote ? "" : PayLinks.ForInvoice(inv);   // Venmo links carry the balance; paid invoices show none
+            if (shownPay.Length > 0)
             {
                 var pay = new Grid { Margin = new Thickness(0, 10, 0, 0) };
                 pay.ColumnDefinitions.Add(new ColumnDefinition()); pay.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 var payText = new StackPanel();
                 payText.Children.Add(T(Loc.T("PAY ONLINE"), 11, blue, FontWeights.SemiBold));
-                var linkText = T(inv.PayLink, 11, mute); linkText.TextWrapping = TextWrapping.Wrap; linkText.TextTrimming = TextTrimming.None; linkText.Margin = new Thickness(0, 2, 12, 0);
+                var linkText = T(shownPay, 11, mute); linkText.TextWrapping = TextWrapping.Wrap; linkText.TextTrimming = TextTrimming.None; linkText.Margin = new Thickness(0, 2, 12, 0);
                 payText.Children.Add(linkText);
                 pay.Children.Add(payText);
                 var qr = PayQr.Matrix(inv);   // the same code the PDF prints, always black on white
@@ -453,6 +455,54 @@ public class InvoicesPage : PageBase
         try { Process.Start(new ProcessStartInfo(dlg.FileName) { UseShellExecute = true }); } catch { }
     }
 
+    // ---------- reminders due ----------
+    /// <summary>Every reminder that is due and not yet handled (an email composed or snoozed). Empty when reminders are off.</summary>
+    internal static List<ReminderNote> RemindersDue() =>
+        State.Data.Settings.PaymentReminders ? PaymentReminders.Pending(State.Data.Invoices, State.Data.Settings, DateTime.UtcNow, State.Tz, ReminderLocal.Current) : new();
+
+    static string DueText(ReminderDue d) => d.Kind switch
+    {
+        ReminderKind.Upcoming => Loc.N(d.Days, "Due in {0} day", "Due in {0} days"),
+        ReminderKind.DueToday => Loc.T("Due today"),
+        _ => Loc.N(d.Days, "{0} day overdue", "{0} days overdue"),
+    };
+
+    /// <summary>The standing "Reminders due" card: stays until each reminder is sent or snoozed, whether or not a notice was shown.</summary>
+    Border? RemindersCard()
+    {
+        var due = RemindersDue();
+        if (due.Count == 0) return null;
+        var sp = new StackPanel();
+        sp.Children.Add(Ui.Text(Loc.N(due.Count, "{0} reminder due", "{0} reminders due"), 18, "TextBrush", FontWeights.SemiBold));
+        sp.Children.Add(Ui.Text("Tempo never emails clients by itself. Send each reminder from your mail app, or snooze it to skip this one.", 13, "MutedBrush", null, true).WithMargin(0, 2, 0, 10));
+        foreach (var n in due)
+        {
+            var inv = n.Invoice;
+            var g = new Grid { Margin = new Thickness(0, 4, 0, 4) };
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            info.Children.Add(Ui.Text(inv.Number + "  ·  " + inv.ClientName, 14.5, "TextBrush", FontWeights.SemiBold));
+            var late = n.Due.Kind == ReminderKind.Overdue;
+            info.Children.Add(Ui.Text(DueText(n.Due) + "  ·  " + Fmt.Money(inv.Balance, inv.Currency), 12.5, late ? "DangerBrush" : "MutedBrush"));
+            if (string.IsNullOrWhiteSpace(InvoiceContacts.EmailFor(inv, State.Data))) info.Children.Add(Ui.Text("No email address for this client yet.", 12, "WarnBrush"));
+            g.Children.Add(info);
+            var acts = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0, 0, 0) };
+            acts.Children.Add(Ui.Btn("Send reminder", () => SendDue(inv), "PrimaryButton", Icons.Mail).WithMargin(0, 0, 6, 0));
+            acts.Children.Add(Ui.Btn("Snooze", () => { ReminderLocal.Current.Snooze(inv.Id, DateTime.UtcNow); ReminderLocal.SaveCurrent(); State.Notify(); }, "GhostButton", null, "Skip this reminder for now"));
+            Grid.SetColumn(acts, 1); g.Children.Add(acts);
+            sp.Children.Add(g);
+        }
+        var card = Ui.Card(sp); card.Margin = new Thickness(0, 0, 0, 18); return card;
+    }
+
+    /// <summary>Opens the reminder email for an invoice, or the Clients page when there is no address to send it to.</summary>
+    internal static void SendDue(Invoice inv)
+    {
+        if (string.IsNullOrWhiteSpace(InvoiceContacts.EmailFor(inv, State.Data))) { MainWindow.Instance.Navigate("Clients"); State.Toast("Add the client's email address, then send the reminder.", true); return; }
+        Email(inv, true);
+    }
+
     // ---------- history ----------
     StackPanel BuildHistory()
     {
@@ -492,7 +542,7 @@ public class InvoicesPage : PageBase
                 "Declined" => Ui.Pill("Declined", "FaintBrush", "FieldBrush"),
                 _ => Ui.Pill("Sent", "AccentBrush", "AccentSoftBrush"),
             };
-        var overdue = inv.Status == "Issued" && inv.Balance > 0 && inv.DueUtc < DateTime.UtcNow;
+        var overdue = Receivables.IsOverdue(inv, DateTime.UtcNow, State.Tz);
         return inv.Status switch
         {
             "Paid" => Ui.Pill("Paid", "GoodBrush", "GoodSoftBrush"),
@@ -518,10 +568,19 @@ public class InvoicesPage : PageBase
             var bad = inv.SquareStatus is "CANCELED" or "FAILED" or "REFUNDED" or "PARTIALLY_REFUNDED";
             l.Children.Add(Ui.Text(IntegrationsUi.SquareStatusText(inv.SquareStatus) + acct, 12, bad ? "WarnBrush" : "AccentBrush"));
         }
-        if (PaymentReminders.Applies(inv))
+        if (inv.Kind == "Invoice" && inv.Status == "Issued" && inv.Balance > 0 && !PaymentReminders.Sent(inv))
+        {
+            // never emailed or sent: reminders wait until a person sends it
+            var ns = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
+            ns.Children.Add(Ui.Text("Not sent yet", 12, "FaintBrush").WithMargin(0, 0, 8, 0));
+            ns.Children.Add(Ui.Btn("Mark as sent", () => MarkSent(inv), "GhostButton").WithMargin(0, 0, 4, 0));
+            ns.Children.Add(Ui.Btn("Email", () => Email(inv, false), "GhostButton"));
+            l.Children.Add(ns);
+        }
+        if (PaymentReminders.Applies(inv, State.Data.Settings))
         {
             var s = State.Data.Settings;
-            var next = PaymentReminders.NextDate(inv, s, DateTime.UtcNow, State.Tz);
+            var next = PaymentReminders.NextDate(inv, s, DateTime.UtcNow, State.Tz, ReminderLocal.Current);
             if (next is DateTime nd) l.Children.Add(Ui.Text(Loc.F("Next reminder: {0}", Fmt.Date(nd)), 12, "FaintBrush"));
         }
         g.Children.Add(l);
@@ -548,7 +607,7 @@ public class InvoicesPage : PageBase
 
         if (inv.Kind == "Invoice")
         {
-            if (inv.Status == "Issued" && inv.Balance > 0 && inv.DueUtc < DateTime.UtcNow)
+            if (inv.Status == "Issued" && inv.Balance > 0)
                 acts.Children.Add(Ui.IconBtn(Icons.Bell, inv.RemindersSent > 0 ? Loc.F("Send another reminder (last sent {0})", Fmt.Date(State.ToLocal(inv.LastReminderUtc ?? DateTime.UtcNow))) : "Send payment reminder", () => Email(inv, true)));
             if (LateFeeDue(inv))
                 acts.Children.Add(Ui.Btn(Loc.F("Apply late fee ({0}%)", Fmt.Dec(State.Data.Settings.LateFeePercent)), () => ApplyLateFee(inv), "GhostButton").WithMargin(0, 0, 4, 0));
@@ -569,7 +628,7 @@ public class InvoicesPage : PageBase
                 else if (!draftOnly)
                     acts.Children.Add(Ui.IconBtn(Icons.Link, "Open Square's payment page", () => IntegrationsUi.OpenInSquare(inv)));
             }
-            if (inv.Status == "Issued" && !string.IsNullOrWhiteSpace(inv.PayLink))
+            if (inv.Status == "Issued" && PayLinks.ForInvoice(inv).Length > 0)
             {
                 acts.Children.Add(Ui.IconBtn(Icons.Qr, "Save QR code", () => SaveQr(inv)));
                 acts.Children.Add(Ui.IconBtn(Icons.Copy, "Copy QR code", () => CopyQr(inv)));
@@ -732,10 +791,9 @@ public class InvoicesPage : PageBase
             Lines = quote.Lines.Select(l => new InvoiceLine { Description = l.Description, Hours = l.Hours, Rate = l.Rate, Amount = l.Amount, Kind = l.Kind }).ToList(),
             DiscountPercent = quote.DiscountPercent, TaxLabel = quote.TaxLabel, TaxPercent = quote.TaxPercent, Note = quote.Note, PaymentInstructions = d.Billing.PaymentInstructions,
             StudioName = quote.StudioName, StudioEmail = quote.StudioEmail, StudioAddress = quote.StudioAddress, TaxId = quote.TaxId, LogoPath = quote.LogoPath,
-            Template = quote.Template, PayLink = SafeOpen.IsPayLink(s.DefaultPayLink) ? s.DefaultPayLink : "", ConvertedFrom = quote.Id
+            Template = quote.Template, PayLink = Venmo.DefaultPayLink(s, quote.Currency), ConvertedFrom = quote.Id
         };
         InvoiceService.ApplyTotals(inv);
-        inv.PayLink = Venmo.DefaultPayLink(s, inv);
         d.Invoices.Add(inv);
         d.InvoiceCounter = Math.Max(d.InvoiceCounter, 1) + 1;
         d.InvoiceNumber = State.NextInvoiceNumber();
@@ -750,7 +808,7 @@ public class InvoicesPage : PageBase
     {
         var m = PayQr.Matrix(inv);
         if (m == null) { State.Toast("This pay link is too long for a QR code. Use a shorter link.", true); return; }
-        if (QrImage.SavePng(m, inv.Number + "-pay.png", Loc.T("Save QR code"))) State.Toast("QR code saved");
+        if (QrImage.SavePng(m, InvoiceService.PayQrFileName(inv), Loc.T("Save QR code"))) State.Toast("QR code saved");
     }
 
     static void CopyQr(Invoice inv)
@@ -760,23 +818,33 @@ public class InvoicesPage : PageBase
         if (QrImage.Copy(m)) State.Toast("QR code copied");
     }
 
-    internal static void Email(Invoice inv, bool reminder)
+    /// <summary>Opens the compose window. Only a draft that was really made counts (a reminder is counted, an invoice email marks it sent); a cancel or a missing address changes nothing. Returns true when it counted.</summary>
+    internal static bool Email(Invoice inv, bool reminder)
     {
         // make sure there is an up-to-date PDF to attach
         // always attach a fresh copy written by Tempo into its own folder, never whatever path the record points at
         var pdf = InvoiceService.EmailPdfPath(inv);
         Directory.CreateDirectory(Path.GetDirectoryName(pdf)!);
         try { InvoiceService.WritePdf(inv, pdf); }
-        catch (Exception ex) { State.Toast(Loc.T("Couldn't create the PDF: ") + ex.Message, true); return; }
-        if (string.IsNullOrWhiteSpace(inv.ClientEmail)) State.Toast("This client has no email address yet. Add it on the Clients page.", true);
+        catch (Exception ex) { State.Toast(Loc.T("Couldn't create the PDF: ") + ex.Message, true); return false; }
+        if (string.IsNullOrWhiteSpace(InvoiceContacts.EmailFor(inv, State.Data))) State.Toast("This client has no email address yet. Add it on the Clients page.", true);
         var (to, subject, body) = InvoiceEmail.Compose(inv, reminder, DateTime.UtcNow);
-        if (!Mailer.Compose(to, subject, body, pdf))
+        var result = Mailer.ComposeResult(to, subject, body, pdf);
+        if (result == MailResult.Fallback)
         {
             Mailer.Fallback(to, subject, body, pdf);
             State.Toast("Your mail app didn't accept an attachment, so the PDF is shown in its folder. Drag it into the email.");
         }
-        if (reminder) { inv.RemindersSent++; inv.LastReminderUtc = DateTime.UtcNow; }
+        bool counted = to.Length > 0 && InvoiceEmail.Record(inv, result, reminder, DateTime.UtcNow);
         State.Notify();
+        return counted;
+    }
+
+    static void MarkSent(Invoice inv)
+    {
+        inv.SentUtc ??= DateTime.UtcNow;
+        State.Notify();
+        State.Toast(Loc.F("{0} marked as sent", inv.Number));
     }
 
     static void ReExport(Invoice inv)

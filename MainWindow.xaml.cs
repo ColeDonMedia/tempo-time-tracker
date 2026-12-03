@@ -175,16 +175,19 @@ public partial class MainWindow : Window
 
     DateTime lastSquare = DateTime.MinValue;
 
+    readonly DateTime startedUtc = DateTime.UtcNow;
+    bool syncDone, stripeDone, squareDone;
+
     async void CheckStripe()
     {
-        var changed = await IntegrationClient.CheckStripeAsync();
-        if (changed.Count > 0) IntegrationsUi.AnnounceStripe(changed);
+        try { var changed = await IntegrationClient.CheckStripeAsync(); if (changed.Count > 0) IntegrationsUi.AnnounceStripe(changed); }
+        finally { stripeDone = true; }
     }
 
     async void CheckSquare()
     {
-        var changed = await IntegrationClient.CheckSquareAsync();
-        if (changed.Count > 0) IntegrationsUi.AnnounceSquare(changed);
+        try { var changed = await IntegrationClient.CheckSquareAsync(); if (changed.Count > 0) IntegrationsUi.AnnounceSquare(changed); }
+        finally { squareDone = true; }
     }
 
     /// <summary>Downloads subscribed calendars in the background, then refreshes the Day view if it's open.</summary>
@@ -225,7 +228,7 @@ public partial class MainWindow : Window
     /// <summary>A toast when Tempo is on screen, a Windows notification when it's hidden in the tray or mini view.</summary>
     void Notify(string text)
     {
-        if (IsVisible && WindowState != WindowState.Minimized) ShowToast(text);
+        if (IsActive) ShowToast(text);
         else tray?.Balloon("Tempo", Loc.T(text));
     }
 
@@ -260,26 +263,45 @@ public partial class MainWindow : Window
         var s = State.Data.Settings;
         if (!s.PaymentReminders) return;
         var now = DateTime.UtcNow;
-        var due = PaymentReminders.Pending(State.Data.Invoices, s, now, State.Tz);
-        if (due.Count == 0) return;
-        PaymentReminders.MarkPrompted(due, now);
-        State.Save();
-        bool visible = IsVisible && WindowState != WindowState.Minimized;
+        var local = ReminderLocal.Current;
+        local.Prune(State.Data.Invoices.Select(i => i.Id));
+        var due = PaymentReminders.Pending(State.Data.Invoices, s, now, State.Tz, local);
+        var fresh = PaymentReminders.Notices(due, local, now, State.Tz);
+        if (fresh.Count == 0) { ReminderLocal.SaveCurrent(); return; }
+        foreach (var n in fresh) local.MarkNoticed(n.Invoice.Id, now);
+        ReminderLocal.SaveCurrent();   // a local file: nothing synced changes from here
         string text, label; Action open;
-        if (due.Count == 1)
+        if (fresh.Count == 1)
         {
-            var n = due[0]; text = PaymentReminders.Message(n);
-            bool hasEmail = !string.IsNullOrWhiteSpace(n.Invoice.ClientEmail);
-            label = Loc.T(hasEmail ? "Send reminder" : "Open Clients");
-            open = () => { ShowFull(); if (hasEmail) InvoicesPage.Email(n.Invoice, true); else Navigate("Clients"); };
+            var n = fresh[0]; text = PaymentReminders.Message(n);
+            string id = n.Invoice.Id;
+            label = Loc.T("Show reminder");
+            // the invoice may have been paid, snoozed or changed since the notice: look it up again before acting
+            open = () =>
+            {
+                ShowFull();
+                var inv = State.Data.Invoices.FirstOrDefault(i => i.Id == id);
+                if (inv == null || !PaymentReminders.Applies(inv, State.Data.Settings)) { ShowToast("This invoice no longer needs a reminder."); return; }
+                InvoicesPage.SetTab("Invoices"); Navigate("Invoices");
+            };
         }
         else
         {
-            text = PaymentReminders.Summary(due.Count); label = Loc.T("Open Invoices");
+            text = PaymentReminders.Summary(fresh.Count); label = Loc.T("Open Invoices");
             open = () => { ShowFull(); InvoicesPage.SetTab("Invoices"); Navigate("Invoices"); };
         }
-        if (visible) ShowToastAction(text, label, open);
+        if (IsActive) ShowToastAction(text, label, open);
         else tray?.Balloon("Tempo", text, open);
+        if (currentKey is "Overview" or "Invoices") current?.Build();
+    }
+
+    /// <summary>The first reminder check waits for the first sync and payment check (so a payment made elsewhere is seen first), or about 90 seconds.</summary>
+    bool PaymentRemindersReady()
+    {
+        if (lastPaymentReminders != DateTime.MinValue) return true;
+        var s = State.Data.Settings;
+        bool pay = SecretStore.Has(State.Dir, IntegrationClient.Stripe) || SecretStore.Has(State.Dir, IntegrationClient.Square);
+        return PaymentReminders.ReadyToCheck(!string.IsNullOrEmpty(s.SyncFolder), syncDone, pay, stripeDone || squareDone, DateTime.UtcNow - startedUtc);
     }
 
     DateTime lastRecurringCheck = DateTime.MinValue;
@@ -409,9 +431,9 @@ public partial class MainWindow : Window
         if ((DateTime.UtcNow - lastInbox).TotalMilliseconds >= 900) { lastInbox = DateTime.UtcNow; PollAssistantInbox(); }
         if ((DateTime.UtcNow - lastBackupCheck).TotalHours >= 6) { lastBackupCheck = DateTime.UtcNow; BackupService.RunIfDue(); }
         if (DateTime.UtcNow.Second % 15 == 0) CheckReminders();
-        if ((DateTime.UtcNow - lastPaymentReminders).TotalMinutes >= 5) CheckPaymentReminders();   // also fires once at startup
+        if ((DateTime.UtcNow - lastPaymentReminders).TotalMinutes >= 5 && PaymentRemindersReady()) CheckPaymentReminders();   // first check waits for the first sync and Stripe/Square check
         if (FocusMode.Tick() is string focusMsg) Notify(focusMsg);
-        if (!string.IsNullOrEmpty(State.Data.Settings.SyncFolder) && (DateTime.UtcNow - lastSync).TotalMinutes >= 2) { lastSync = DateTime.UtcNow; if (SyncService.Run() is { BlockedRemovals: > 0 } blockedRun && !massDeleteWarned) { massDeleteWarned = true; Notify(Loc.F("Another device deleted {0} items. Open Settings → Sync to review before anything is removed here.", blockedRun.BlockedRemovals)); } }
+        if (!string.IsNullOrEmpty(State.Data.Settings.SyncFolder) && (DateTime.UtcNow - lastSync).TotalMinutes >= 2) { lastSync = DateTime.UtcNow; var syncRun = SyncService.Run(); syncDone = true; if (syncRun is { BlockedRemovals: > 0 } blockedRun && !massDeleteWarned) { massDeleteWarned = true; Notify(Loc.F("Another device deleted {0} items. Open Settings → Sync to review before anything is removed here.", blockedRun.BlockedRemovals)); } }
         if ((DateTime.UtcNow - lastStripe).TotalMinutes >= 15 && SecretStore.Has(State.Dir, IntegrationClient.Stripe)) { lastStripe = DateTime.UtcNow; CheckStripe(); }
         if ((DateTime.UtcNow - lastSquare).TotalMinutes >= 15 && SecretStore.Has(State.Dir, IntegrationClient.Square)) { lastSquare = DateTime.UtcNow; CheckSquare(); }
         if (State.Data.Settings.CalendarFeeds.Count > 0 && (DateTime.UtcNow - lastCalendar).TotalMinutes >= 30) { lastCalendar = DateTime.UtcNow; RefreshCalendars(); }
@@ -543,6 +565,8 @@ public partial class MainWindow : Window
 
     public void ShowToast(string message, bool error = false)
     {
+        // a plain toast never wipes an action toast that is still on screen (errors still do)
+        if (!error && toastAction != null && ToastBorder.Opacity > 0) return;
         ToastAction.Visibility = Visibility.Collapsed; ToastBorder.IsHitTestVisible = false; toastAction = null;
         ToastText.Text = Loc.T(message);
         Announce();

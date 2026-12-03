@@ -124,6 +124,7 @@ public class AppSettings
     public int ReminderMax { get; set; } = 5;                // at most this many reminders per invoice (sent ones count)
     public string VenmoUsername { get; set; } = "";          // without the @ ("" = Venmo off)
     public bool DefaultPayLinkVenmo { get; set; }            // new USD invoices get a Venmo link for their total instead of DefaultPayLink
+    public bool SquareReminders { get; set; }                // Square may email reminders to clients for invoices sent with Square (off until the user allows it)
 }
 
 public class TaxLine
@@ -196,8 +197,7 @@ public class Invoice
     public string ClientTaxId { get; set; } = "";
     public DateTime? LastReminderUtc { get; set; }
     public int RemindersSent { get; set; }
-    /// <summary>When Tempo last nudged you about this invoice (a notification). Separate from LastReminderUtc, which means an email was composed.</summary>
-    public DateTime? LastReminderPromptUtc { get; set; }
+    public DateTime? SentUtc { get; set; }                  // a person sent (composed) the invoice email, sent it with Square, or marked it sent: reminders only apply after that
     /// <summary>The matching invoice in the user's Square account ("" = not sent with Square).</summary>
     public string SquareInvoiceId { get; set; } = "";
     public int SquareVersion { get; set; }

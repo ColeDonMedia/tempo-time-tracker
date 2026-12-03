@@ -34,7 +34,12 @@ public static class Mailer
     public static IntPtr OwnerHandle() => (object?)MainWindow.Instance is MainWindow w ? new System.Windows.Interop.WindowInteropHelper(w).Handle : IntPtr.Zero;
 
     /// <summary>Same as above with an explicit owner window, so it can run on another thread or without a window.</summary>
-    public static bool Compose(string to, string subject, string body, string? attachment, IntPtr owner)
+    public static bool Compose(string to, string subject, string body, string? attachment, IntPtr owner) => ComposeResult(to, subject, body, attachment, owner) != MailResult.Fallback;
+
+    /// <summary>Like <see cref="Compose(string,string,string,string?,IntPtr)"/> but says what happened: a draft was made, the person cancelled, or there is no MAPI mail app (use <see cref="Fallback"/>).</summary>
+    public static MailResult ComposeResult(string to, string subject, string body, string? attachment) => ComposeResult(to, subject, body, attachment, OwnerHandle());
+
+    public static MailResult ComposeResult(string to, string subject, string body, string? attachment, IntPtr owner)
     {
         var allocs = new List<(IntPtr Ptr, Type Type)>();
         try
@@ -55,9 +60,9 @@ public static class Mailer
                 msg.FileCount = 1; msg.Files = p;
             }
             var rc = MAPISendMailW(IntPtr.Zero, owner, ref msg, MAPI_DIALOG | MAPI_LOGON_UI, 0);
-            return rc == 0 || rc == MAPI_USER_ABORT;
+            return rc == 0 ? MailResult.Composed : rc == MAPI_USER_ABORT ? MailResult.Cancelled : MailResult.Fallback;
         }
-        catch { return false; }   // no mapi32 / no default mail client
+        catch { return MailResult.Fallback; }   // no mapi32 / no default mail client
         finally
         {
             // free the strings StructureToPtr copied, then the blocks themselves
@@ -76,3 +81,6 @@ public static class Mailer
             try { Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{Path.GetFullPath(attachment)}\"") { UseShellExecute = false }); } catch { }
     }
 }
+
+/// <summary>How an email compose attempt ended. Cancelled means the person closed the compose window without a draft being kept.</summary>
+public enum MailResult { Composed, Cancelled, Fallback }

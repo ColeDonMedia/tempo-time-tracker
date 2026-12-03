@@ -227,6 +227,9 @@ public static class IntegrationsUi
         // the email shown is the one Square itself will send to
         var msg = Loc.F("Square will email invoice {0} to {1} and collect {2}.", inv.Number, recipient, money) + " "
                 + Loc.T(inv.Currency.Equals("USD", StringComparison.OrdinalIgnoreCase) ? "Your client pays on Square's page by card or bank transfer." : "Your client pays on Square's page by card.");
+        var remindDates = SquareSync.ReminderDates(inv, State.Data.Settings, State.TodayLocal);
+        if (remindDates.Count > 0)
+            msg += "\n\n" + Loc.F("Square will also email reminders on: {0}.", string.Join(", ", remindDates.Select(d => d.ToString("MMM d", System.Globalization.CultureInfo.CurrentCulture))));
         if (inv.SquareSandbox) msg += "\n\n" + Loc.T("This is your Square test account (Sandbox): no real email or money moves.");
         msg += "\n\n" + Loc.T("Cancel keeps it as a draft in Square. Nothing is emailed.");
         if (!Dialogs.Confirm(Loc.T("Send with Square"), msg, Loc.T("Send now")))

@@ -487,6 +487,7 @@ public static class McpTools
             if (p.BudgetType is not ("None" or "" or "Fixed")) return ToolOutcome.Fail($"This project has a {p.BudgetType} budget; change it in Tempo.");
             var billed = InvoiceService.FixedFeeBilled(p);
             if (fixedFee < billed) return ToolOutcome.Fail($"“{p.Name}” has already billed {Fmt.Money(billed, CurrencyOf(p))} in fixed fees, so the fixed fee cannot be lowered to {Fmt.Money(fixedFee.Value, CurrencyOf(p))}.");
+            if (billed > 0 && fixedFee > p.BudgetValue) return ToolOutcome.Fail($"“{p.Name}” has already billed {Fmt.Money(billed, CurrencyOf(p))} in fixed fees, so the fixed fee cannot be raised here. Change the fixed fee in Tempo.");
         }
 
         var extra = CleanText(an, MaxNotes);

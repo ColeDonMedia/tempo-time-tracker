@@ -449,7 +449,9 @@ public class SettingsPage : PageBase
         var venmoErr = Dialogs.ErrorLabel(); venmoErr.Margin = new Thickness(0, -8, 0, 8);
         var venmoQr = Ui.Btn("Save Venmo QR code", () =>
         {
-            var m = QrCode.Encode(Venmo.ProfileLink(s.VenmoUsername) ?? "");
+            var link = Venmo.ProfileLink(s.VenmoUsername);
+            if (link == null) { State.Toast("Add a valid Venmo username first.", true); return; }
+            var m = QrCode.Encode(link);
             if (m == null) { State.Toast("Add a valid Venmo username first.", true); return; }
             if (QrImage.SavePng(m, "venmo-" + Venmo.Normalize(s.VenmoUsername) + ".png", Loc.T("Save Venmo QR code"))) State.Toast("QR code saved");
         }, "GlassButton", Icons.Qr);
@@ -487,6 +489,9 @@ public class SettingsPage : PageBase
         var before = Ui.Input(s.ReminderDaysBefore.ToString(), "3");
         var every = Ui.Input(s.ReminderEveryDaysOverdue.ToString(), "7");
         var max = Ui.Input(s.ReminderMax.ToString(), "5");
+        var square = Ui.Check("Let Square email reminders to clients", s.SquareReminders);
+        square.Checked += (_, _) => { s.SquareReminders = true; State.Save(); };
+        square.Unchecked += (_, _) => { s.SquareReminders = false; State.Save(); };
         var fields = new StackPanel();
         void Enable() => fields.IsEnabled = on.IsChecked == true;
         on.Checked += (_, _) => { s.PaymentReminders = true; State.Save(); Enable(); };
@@ -501,9 +506,12 @@ public class SettingsPage : PageBase
         bd.Children.Add(on.WithMargin(0, 0, 0, 10));
         fields.Children.Add(due.WithMargin(0, 0, 0, 10));
         fields.Children.Add(Pair(Ui.Field("DAYS BEFORE DUE (0 = NONE)", before), Ui.Field("WHEN OVERDUE, EVERY (DAYS, 0 = NONE)", every)));
-        fields.Children.Add(Pair(Ui.Field("MOST REMINDERS PER INVOICE", max), new Border()));
+        fields.Children.Add(Pair(Ui.Field("STOP AFTER THIS MANY REMINDERS", max), new Border()));
+        fields.Children.Add(Ui.Text("Counts reminder emails you actually start from Tempo. A cancelled email or a client with no address does not count. After the last one, Tempo stops reminding about that invoice.", 12, "FaintBrush", wrap: true).WithMargin(0, 0, 0, 10));
+        fields.Children.Add(square.WithMargin(0, 0, 0, 4));
+        fields.Children.Add(Ui.Text("Off by default. When on, invoices you send with Square carry Square's own reminder emails to the client, and Tempo no longer reminds you about those invoices.", 12, "FaintBrush", wrap: true).WithMargin(0, 0, 0, 10));
         bd.Children.Add(fields);
-        bd.Children.Add(Ui.Text("Tempo shows a notification and opens a ready email. Nothing is sent until you press send.", 12, "FaintBrush", wrap: true).WithMargin(0, 0, 0, 14));
+        bd.Children.Add(Ui.Text("Reminders start once an invoice is sent. Tempo lists what is due on the Invoices page and opens a ready email. Nothing is sent until you press send.", 12, "FaintBrush", wrap: true).WithMargin(0, 0, 0, 14));
         Enable();
     }
 
