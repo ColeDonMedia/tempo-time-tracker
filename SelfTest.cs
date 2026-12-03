@@ -40,7 +40,7 @@ public static partial class SelfTest
     public static void Run(string path)
     {
         OutDir = System.IO.Path.GetDirectoryName(path) ?? "";
-        try { Tests(); }
+        try { Tests(); PdfGallery(); }
         catch (Exception ex) { Check("no exception", false, ex.ToString()); }
         Log.AppendLine(fails == 0 ? "ALL PASSED" : $"{fails} FAILED");
         System.IO.File.WriteAllText(path, Log.ToString());

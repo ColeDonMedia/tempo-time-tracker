@@ -22,6 +22,8 @@ public static partial class SelfTest
         VenmoHintTests();
         OutstandingTests();
         SquareDraftTests();
+        OldFormatTests();
+        PaymentRemovalUndoTests();
         }
         finally { State.Data = keep; Loc.Set(keepLang); }
     }

@@ -553,6 +553,7 @@ public class InvoicesPage : PageBase
             var outstanding = Receivables.OutstandingText(Receivables.Totals(all, DateTime.UtcNow, State.Tz));
             if (outstanding.Length > 0) sp.Children.Add(Ui.Text(Loc.F("Outstanding: {0}", outstanding), 13, "WarnBrush", FontWeights.SemiBold).WithMargin(0, 0, 0, 8));
         }
+        Grid.SetIsSharedSizeScope(sp, true);
         foreach (var inv in all) sp.Children.Add(HistoryRow(inv));
         return sp;
     }
@@ -586,7 +587,7 @@ public class InvoicesPage : PageBase
     Border HistoryRow(Invoice inv)
     {
         var g = new Grid();
-        for (int i = 0; i < 4; i++) g.ColumnDefinitions.Add(new ColumnDefinition { Width = i == 0 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
+        for (int i = 0; i < 4; i++) g.ColumnDefinitions.Add(new ColumnDefinition { Width = i == 0 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto, SharedSizeGroup = i == 0 ? null : "hist" + i });   // same columns in every row, so amounts and pills line up
         var l = new StackPanel();
         l.Children.Add(Ui.Text(inv.Number + "  ·  " + inv.ClientName, 14.5, "TextBrush", FontWeights.SemiBold));
         l.Children.Add(Ui.Text(Loc.F(inv.Kind == "Quote" ? "{0}  ·  Issued {1}  ·  Valid until {2}" : "{0}  ·  Issued {1}  ·  Due {2}",
@@ -626,10 +627,10 @@ public class InvoicesPage : PageBase
         }
         Grid.SetColumn(totals, 1); g.Children.Add(totals);
 
-        var pill = StatusPill(inv); pill.Margin = new Thickness(0, 0, 8, 0);
+        var pill = StatusPill(inv); pill.Margin = new Thickness(0, 0, 8, 0); pill.HorizontalAlignment = HorizontalAlignment.Left;
         Grid.SetColumn(pill, 2); g.Children.Add(pill);
 
-        var acts = new StackPanel { Orientation = Orientation.Horizontal };
+        var acts = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         if (SafeOpen.IsAllowed(inv.FilePath, null, ".pdf") && File.Exists(inv.FilePath))
             acts.Children.Add(Ui.IconBtn(Icons.Doc, "Open PDF", () => { if (!SafeOpen.Open(inv.FilePath, null, ".pdf")) State.Toast("That file couldn't be read.", true); }));
         acts.Children.Add(Ui.IconBtn(Icons.Download, "Re-export PDF", () => ReExport(inv)));
@@ -670,7 +671,7 @@ public class InvoicesPage : PageBase
                 acts.Children.Add(Ui.IconBtn(Icons.Check, "Mark as paid", () => MarkPaid(inv)));
             }
             else if (inv.Status == "Paid")
-                acts.Children.Add(Ui.IconBtn(Icons.Edit, "Mark as unpaid", () => MarkUnpaid(inv)));
+                acts.Children.Add(Ui.IconBtn(Icons.Undo, "Mark as unpaid", () => MarkUnpaid(inv)));
             if (inv.Status != "Void")
                 acts.Children.Add(Ui.IconBtn(Icons.Ban, "Void invoice and release its entries", () =>
                 {
@@ -761,18 +762,31 @@ public class InvoicesPage : PageBase
         State.Toast(Loc.F("Late fee of {0} added to {1}", Fmt.Money(inv.LateFeeAmount, inv.Currency), inv.Number));
     }
 
-    static void RecordPayment(Invoice inv)
+    internal static void RecordPayment(Invoice inv)
     {
-        var amount = Ui.Input(Fmt.Dec(inv.Balance), "0.00");
+        var lastDefault = Fmt.Dec(inv.Balance);
+        var amount = Ui.Input(lastDefault, "0.00");
         var date = Ui.Input(State.TodayLocal.ToString("yyyy-MM-dd"), "yyyy-mm-dd");
         var note = Ui.Input("", "");
         var methodItems = PaymentMethods.All.Select(x => Loc.T(x)).ToList();
         var method = Ui.Combo(methodItems, methodItems[Array.IndexOf(PaymentMethods.All, PaymentMethods.DefaultFor(inv))]);
         var err = Dialogs.ErrorLabel();
         var list = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
+        var removals = new PaymentRemovals();   // the dialog is modal, so Undo lives inside it (a toast on the window behind could not be clicked)
+        var balance = Ui.Text("", 14, "TextBrush", FontWeights.SemiBold).WithMargin(0, 0, 0, 12);
         void Fill()
         {
+            if (amount.Text == lastDefault) { lastDefault = Fmt.Dec(inv.Balance); amount.Text = lastDefault; }
+            balance.Text = Loc.T("Balance due") + ": " + Fmt.Money(inv.Balance, inv.Currency);
             list.Children.Clear();
+            if (removals.CanUndo)
+            {
+                var undo = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
+                var msg = Ui.Text("Payment removed", 13, "MutedBrush"); msg.VerticalAlignment = VerticalAlignment.Center; msg.Margin = new Thickness(0, 0, 8, 0);
+                undo.Children.Add(msg);
+                undo.Children.Add(Ui.Btn("Undo", () => { removals.UndoLast(); State.Notify(); Fill(); }, "GhostButton"));
+                list.Children.Add(undo);
+            }
             if (inv.Payments.Count == 0) return;
             list.Children.Add(Ui.Text("Payments", 12, "MutedBrush", FontWeights.SemiBold).WithMargin(0, 0, 0, 6));
             foreach (var p in inv.Payments.ToList())
@@ -782,9 +796,8 @@ public class InvoicesPage : PageBase
                 row.Children.Add(Ui.Text($"{Fmt.Date(State.ToLocal(p.DateUtc))}  ·  {Fmt.Money(p.Amount, inv.Currency)}{(PaymentMethods.Of(p).Length == 0 ? "" : "  ·  " + Loc.T(PaymentMethods.Of(p)))}{(string.IsNullOrWhiteSpace(p.Note) || p.Note == PaymentMethods.Of(p) ? "" : "  ·  " + p.Note)}", 13, "TextBrush"));
                 var rm = Ui.IconBtn(Icons.Trash, "Remove payment", () =>
                 {
-                    var rt = TrashBin.RemovePayments(inv, new[] { p });
+                    removals.Remove(inv, p);
                     State.Notify(); Fill();
-                    State.ToastUndo("Payment removed", rt);
                 }, true);
                 Grid.SetColumn(rm, 1); row.Children.Add(rm);
                 list.Children.Add(row);
@@ -798,7 +811,7 @@ public class InvoicesPage : PageBase
         two.Children.Add(f1); two.Children.Add(f2);
 
         var body = new StackPanel();
-        body.Children.Add(Ui.Text(Loc.T("Balance due") + ": " + Fmt.Money(inv.Balance, inv.Currency), 14, "TextBrush", FontWeights.SemiBold).WithMargin(0, 0, 0, 12));
+        body.Children.Add(balance);
         body.Children.Add(list);
         body.Children.Add(two);
         body.Children.Add(Ui.Field("PAYMENT METHOD", method));
@@ -813,6 +826,12 @@ public class InvoicesPage : PageBase
             State.Notify(); State.Toast("Payment recorded");
             return true;
         }, 480);
+        // Dialog closed: anything still removed can now be undone from a toast the person can actually reach.
+        if (removals.CanUndo)
+        {
+            State.Notify();
+            MainWindow.Instance.ShowToastAction(Loc.T("Payment removed"), Loc.T("Undo"), () => { removals.UndoAll(); State.Notify(); State.Toast("Restored"); });
+        }
     }
 
     static void ConvertQuote(Invoice quote)

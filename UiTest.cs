@@ -158,6 +158,42 @@ public static class UiTest
             CommandPalette.Open();
             await Task.Delay(50);
             Check("command palette opens and closes", paletteOpen && win.RootGridPublic.Children.OfType<Grid>().All(g => Panel.GetZIndex(g) != 300));
+
+            // the real, modal Record payment dialog: removing a payment offers Undo inside it, and Undo refreshes the list and balance
+            var payInv = State.Data.Invoices.FirstOrDefault(i => i.Kind == "Invoice" && i.Payments.Count > 0);
+            if (payInv == null) Check("record payment dialog: demo data has an invoice with a payment", false);
+            else
+            {
+                var firstPay = payInv.Payments[0].Amount; int payCount = payInv.Payments.Count; var payStatus = payInv.Status; var payBalance = payInv.Balance;
+                string step = "start"; bool ok = false; string t1 = "", t2 = "", t3 = "";
+                static Button? ByName(DependencyObject root, string name) => Walk(root).OfType<Button>().FirstOrDefault(b => UIElementAutomationPeer.CreatePeerForElement(b)?.GetName() == Loc.T(name));
+                static void Press(Button b) => ((System.Windows.Automation.Provider.IInvokeProvider)new ButtonAutomationPeer(b).GetPattern(PatternInterface.Invoke)).Invoke();
+                var driver = Application.Current.Dispatcher.InvokeAsync(async () =>
+                {
+                    Window? dlg = null;
+                    try
+                    {
+                        await Task.Delay(500);
+                        dlg = Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsVisible && w.Title == Loc.T("Record payment"));
+                        step = "find dialog"; var root = (FrameworkElement)dlg!.Content;
+                        step = "remove"; Press(ByName(root, "Remove payment")!); await Task.Delay(300);
+                        t1 = AllText(root);
+                        var png = new System.Windows.Media.Imaging.RenderTargetBitmap((int)dlg.ActualWidth, (int)dlg.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+                        png.Render(root); var enc = new System.Windows.Media.Imaging.PngBitmapEncoder(); enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(png));
+                        using (var f = System.IO.File.Create(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(path)!, "dialog-payment-removed.png"))) enc.Save(f);
+                        step = "undo"; Press(ByName(root, "Undo")!); await Task.Delay(300);
+                        t2 = AllText(root);
+                        ok = true;
+                    }
+                    catch (Exception ex) { t3 = ex.Message; }
+                    finally { if (dlg != null) dlg.DialogResult = false; }
+                });
+                InvoicesPage.RecordPayment(payInv);
+                await driver;
+                Check("record payment dialog: driven (" + step + ")", ok, t3);
+                Check("record payment dialog: removing shows 'Payment removed' and an Undo button, and the balance grows", ok && t1.Contains(Loc.T("Payment removed")) && t1.Contains(Loc.T("Balance due") + ": " + Fmt.Money(payBalance + firstPay, payInv.Currency)), t1);
+                Check("record payment dialog: Undo brings the payment back (list, status, balance)", ok && payInv.Payments.Count == payCount && payInv.Status == payStatus && payInv.Balance == payBalance && !t2.Contains(Loc.T("Payment removed")), t2);
+            }
         }
         catch (Exception ex) { Check("ui test ran", false, ex.ToString()); }
         Log.AppendLine(fails == 0 ? $"ALL PASSED ({passes})" : $"{fails} FAILED");

@@ -3,7 +3,7 @@
     <SolidColorBrush x:Key="BgBrush" Color="#FFEDF4F8"/>
     <SolidColorBrush x:Key="TextBrush" Color="#FF0E2233"/>
     <SolidColorBrush x:Key="MutedBrush" Color="#FF4A6074"/>
-    <SolidColorBrush x:Key="FaintBrush" Color="#FF6A8094"/>
+    <SolidColorBrush x:Key="FaintBrush" Color="#FF445769"/>
     <LinearGradientBrush x:Key="CardBrush" StartPoint="0,0" EndPoint="0,1">
         <GradientStop Color="#C8FFFFFF" Offset="0"/>
         <GradientStop Color="#8CFFFFFF" Offset="1"/>
@@ -29,11 +29,11 @@
         <GradientStop Color="#FF0068F0" Offset="0"/>
         <GradientStop Color="#FF00D890" Offset="1"/>
     </LinearGradientBrush>
-    <SolidColorBrush x:Key="GoodBrush" Color="#FF008A5A"/>
+    <SolidColorBrush x:Key="GoodBrush" Color="#FF006B45"/>
     <SolidColorBrush x:Key="GoodSoftBrush" Color="#2600C884"/>
-    <SolidColorBrush x:Key="WarnBrush" Color="#FF9A6410"/>
+    <SolidColorBrush x:Key="WarnBrush" Color="#FF85550C"/>
     <SolidColorBrush x:Key="WarnSoftBrush" Color="#26D9951C"/>
-    <SolidColorBrush x:Key="DangerBrush" Color="#FFC53030"/>
+    <SolidColorBrush x:Key="DangerBrush" Color="#FFAE2828"/>
     <SolidColorBrush x:Key="DangerSoftBrush" Color="#1FC53030"/>
     <Color x:Key="Blob1C">#700068F0</Color>
     <Color x:Key="Blob1T">#000068F0</Color>
