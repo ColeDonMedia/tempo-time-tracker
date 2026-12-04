@@ -251,7 +251,7 @@ public partial class MainWindow : Window
         }
     }
 
-    DateTime lastPaymentReminders = DateTime.MinValue;
+    DateTime lastPaymentReminders = DateTime.MinValue, lastAutoSend = DateTime.MinValue;
 
     /// <summary>
     /// Automatic payment reminders: a toast (window open) or a tray notification (hidden) per due invoice, and one summary when several are due.
@@ -432,6 +432,7 @@ public partial class MainWindow : Window
         if ((DateTime.UtcNow - lastBackupCheck).TotalHours >= 6) { lastBackupCheck = DateTime.UtcNow; BackupService.RunIfDue(); }
         if (DateTime.UtcNow.Second % 15 == 0) CheckReminders();
         if ((DateTime.UtcNow - lastPaymentReminders).TotalMinutes >= 5 && PaymentRemindersReady()) CheckPaymentReminders();   // first check waits for the first sync and Stripe/Square check
+        if ((DateTime.UtcNow - lastAutoSend).TotalSeconds >= 60 && State.Data.Settings.AutoSendReminders && PaymentRemindersReady()) { lastAutoSend = DateTime.UtcNow; _ = AutoSendHost.TickAsync(); }   // only this computer, only when switched on (the engine re-checks)
         if (FocusMode.Tick() is string focusMsg) Notify(focusMsg);
         if (!string.IsNullOrEmpty(State.Data.Settings.SyncFolder) && (DateTime.UtcNow - lastSync).TotalMinutes >= 2) { lastSync = DateTime.UtcNow; var syncRun = SyncService.Run(); syncDone = true; if (syncRun is { BlockedRemovals: > 0 } blockedRun && !massDeleteWarned) { massDeleteWarned = true; Notify(Loc.F("Another device deleted {0} items. Open Settings → Sync to review before anything is removed here.", blockedRun.BlockedRemovals)); } }
         if ((DateTime.UtcNow - lastStripe).TotalMinutes >= 15 && SecretStore.Has(State.Dir, IntegrationClient.Stripe)) { lastStripe = DateTime.UtcNow; CheckStripe(); }

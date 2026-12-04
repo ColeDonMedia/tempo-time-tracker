@@ -502,10 +502,53 @@ public class InvoicesPage : PageBase
     Border? RemindersCard()
     {
         var due = RemindersDue();
-        if (due.Count == 0) return null;
+        var eng = AutoSendHost.Engine; var auto = eng.Status(); var attn = eng.Attention();
+        bool autoActive = auto.Enabled && auto.Gate is not (SkipReason.Off or SkipReason.WrongDevice);
+        bool needsApproval = auto.Enabled && auto.Gate == SkipReason.NotApproved;
+        if (due.Count == 0 && attn.Count == 0 && !auto.AuthFailed && !needsApproval) return null;
         var sp = new StackPanel();
-        sp.Children.Add(Ui.Text(Loc.N(due.Count, "{0} reminder due", "{0} reminders due"), 18, "TextBrush", FontWeights.SemiBold));
-        sp.Children.Add(Ui.Text("Tempo never emails clients by itself. Send each reminder from your mail app, or snooze it to skip this one.", 13, "MutedBrush", null, true).WithMargin(0, 2, 0, 10));
+        sp.Children.Add(Ui.Text(due.Count > 0 ? Loc.N(due.Count, "{0} reminder due", "{0} reminders due") : Loc.T("Automatic reminders"), 18, "TextBrush", FontWeights.SemiBold));
+        sp.Children.Add(Ui.Text(autoActive
+            ? Loc.T("Automatic sending is on for this computer. Reminders go out by themselves in the send window while Tempo is open. You can still send or snooze one yourself.")
+            : Loc.T("Tempo never emails clients by itself. Send each reminder from your mail app, or snooze it to skip this one."), 13, "MutedBrush", null, true).WithMargin(0, 2, 0, 10));
+        if (auto.AuthFailed)
+            sp.Children.Add(Ui.Text("Automatic sending was switched off because the mail server refused the login or the settings. Check them in Settings, then switch it on again.", 13, "DangerBrush", null, true).WithMargin(0, 0, 0, 8));
+        if (needsApproval)
+        {
+            var ap = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
+            ap.Children.Add(Ui.Text("Automatic sending is waiting for your approval of the first email.", 13, "TextBrush").WithMargin(0, 0, 12, 0));
+            ap.Children.Add(Ui.Btn("Open Settings", () => MainWindow.Instance.Navigate("Settings"), "GlassButton"));
+            sp.Children.Add(ap);
+        }
+        if (auto.Enabled || auto.AuthFailed || attn.Count > 0) sp.Children.Add(AutoSendUi.StatusLines(auto).WithMargin(0, 2, 0, 10));
+        foreach (var e in attn)
+        {
+            var row = new Grid { Margin = new Thickness(0, 4, 0, 6) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var txt = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            txt.Children.Add(Ui.Text(e.Number + "  ·  " + e.To, 14.5, "TextBrush", FontWeights.SemiBold));
+            txt.Children.Add(Ui.Text(e.State switch
+            {
+                SendState.Rejected => Loc.F("Needs attention: the mail server refused this address ({0}). Correct it on the Clients page.", e.Detail),
+                SendState.Sending => Loc.T("Being sent right now. Nothing to do yet."),
+                SendState.Confirm => Loc.T("Needs attention: this reminder would go to a recipient or pay link that changed since you last saw it. Check it, then confirm."),
+                _ => Loc.T("Needs attention: Tempo could not confirm this email was sent. Check your sent mail before sending it again."),
+            }, 12.5, e.State == SendState.Sending ? "MutedBrush" : "WarnBrush", null, true));
+            row.Children.Add(txt);
+            var ba = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0, 0, 0) };
+            var key = e.Key; var invId = e.InvoiceId;
+            if (e.State == SendState.Sending) { }   // in flight: no actions, the result arrives by itself
+            else if (e.State == SendState.Confirm) ba.Children.Add(Ui.Btn("Confirm recipient", () => { eng.Confirm(invId); State.Notify(); }, "PrimaryButton", null, "I checked the address and pay link; allow the automatic send"));
+            else
+            {
+                if (e.State == SendState.Rejected) ba.Children.Add(Ui.Btn("Open Clients", () => MainWindow.Instance.Navigate("Clients"), "GlassButton").WithMargin(0, 0, 6, 0));
+                else ba.Children.Add(Ui.Btn("Count as sent", () => { eng.CountAsSent(key); State.Notify(); }, "GlassButton", null, "The email did go out; record this reminder without sending anything").WithMargin(0, 0, 6, 0));
+                ba.Children.Add(Ui.Btn("Send again", () => { eng.SendAgain(key); State.Notify(); }, "GhostButton", null, "Let the next automatic run try this email again"));
+            }
+            Grid.SetColumn(ba, 1); row.Children.Add(ba);
+            sp.Children.Add(row);
+        }
         foreach (var n in due)
         {
             var inv = n.Invoice;
@@ -897,6 +940,7 @@ public class InvoicesPage : PageBase
             State.Toast("Your mail app didn't accept an attachment, so the PDF is shown in its folder. Drag it into the email.");
         }
         bool counted = to.Length > 0 && InvoiceEmail.Record(inv, result, reminder, DateTime.UtcNow);
+        if (to.Length > 0 && result != MailResult.Cancelled) AutoSendHost.Engine.Capture(inv);   // the user saw this recipient and pay link: only a later change waits for them
         State.Notify();
         return counted;
     }
@@ -904,6 +948,7 @@ public class InvoicesPage : PageBase
     static void MarkSent(Invoice inv)
     {
         inv.SentUtc ??= DateTime.UtcNow;
+        AutoSendHost.Engine.Capture(inv);
         State.Notify();
         State.Toast(Loc.F("{0} marked as sent", inv.Number));
     }

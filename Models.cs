@@ -127,6 +127,21 @@ public class AppSettings
     public string VenmoUsername { get; set; } = "";          // without the @ ("" = Venmo off)
     public bool DefaultPayLinkVenmo { get; set; }            // new USD invoices get a Venmo link for their total instead of DefaultPayLink
     public bool SquareReminders { get; set; }                // Square may email reminders to clients for invoices sent with Square (off until the user allows it)
+
+    // ---- unattended reminder emails over SMTP (per device: settings are never synced; the password lives in SecretStore, never here) ----
+    public bool AutoSendReminders { get; set; }              // off until the user turns it on, on this device only
+    public string AutoSendDeviceId { get; set; } = "";       // the one device allowed to send (see AutoReminders.ThisDevice)
+    public DateTime? AutoSendApprovedUtc { get; set; }       // when the user approved the first automatic send (null = nothing is sent yet)
+    public string SmtpHost { get; set; } = "";
+    public int SmtpPort { get; set; } = 587;
+    public string SmtpSecurity { get; set; } = "StartTls";   // only STARTTLS: the in-box SmtpClient cannot do implicit TLS (port 465)
+    public string SmtpUser { get; set; } = "";
+    public string SmtpFromAddress { get; set; } = "";
+    public string SmtpFromName { get; set; } = "";
+    public int AutoSendFromHour { get; set; } = 8;           // local send window [from, to)
+    public int AutoSendToHour { get; set; } = 18;
+    public bool AutoSendWeekdaysOnly { get; set; } = true;
+    public int AutoSendDailyCap { get; set; } = 10;          // emails per local day on this device
 }
 
 public class TaxLine
@@ -234,6 +249,17 @@ public class Workspace
     public List<TrashItem> Trash { get; set; } = new();
     public List<RecurringInvoice> Recurring { get; set; } = new();
     public int QuoteCounter { get; set; } = 1;
+    /// <summary>Synced: which computer sends automatic payment reminders (the newest claim wins). One record, Id "sender".</summary>
+    public List<SenderClaim> SenderClaims { get; set; } = new();
+}
+
+/// <summary>A computer saying "I send the automatic reminders". Synced so two computers never both think they are the sender.</summary>
+public sealed class SenderClaim
+{
+    public const string TheId = "sender";
+    public string Id { get; set; } = TheId;
+    public string DeviceId { get; set; } = "";
+    public DateTime SinceUtc { get; set; }
 }
 
 

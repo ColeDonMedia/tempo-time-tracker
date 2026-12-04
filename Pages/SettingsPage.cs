@@ -100,6 +100,7 @@ public class SettingsPage : PageBase
         bd.Children.Add(Pair(Ui.Field("DEFAULT TEMPLATE", tpl), Ui.Field("DEFAULT PAY LINK", payL)));
         BuildVenmo(bd, s);
         BuildReminders(bd, s);
+        AutoSendUi.Build(bd, s);
         bd.Children.Add(Pair(Ui.Field("LATE FEE (%)", lateP), Ui.Field("GRACE PERIOD (DAYS)", grace)));
         var costR = Ui.Input(s.DefaultCostRate > 0 ? Fmt.Dec(s.DefaultCostRate) : "", "0");
         costR.LostFocus += (_, _) =>
@@ -568,6 +569,8 @@ public class SettingsPage : PageBase
         if (!Dialogs.Confirm("Restore backup", Loc.F("Replace your current data with this backup ({0} projects, {1} entries)? Your current data is saved as a .bak copy first.", ws.Projects?.Count ?? 0, ws.Sessions?.Count ?? 0), "Restore", true)) return;
         State.Save();
         try { File.Copy(State.DataPath, State.DataPath + ".before-restore", true); } catch { }
+        ws.Settings ??= new AppSettings();
+        AutoSendSettings.KeepLocal(State.Data.Settings, ws.Settings);   // automatic sending, mail server and device id belong to this computer, never to a backup
         State.Data = ws; State.Normalize(); App.ApplyTheme();
         State.Notify(); MainWindow.Instance.Navigate("Overview"); State.Toast("Backup restored");
     }

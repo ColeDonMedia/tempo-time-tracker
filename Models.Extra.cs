@@ -19,6 +19,8 @@ public class Client
     public bool Archived { get; set; }
     /// <summary>"" when the email was typed in Tempo; "AI assistant" when an assistant last set it (the user is asked before an email goes to it).</summary>
     public string EmailSetBy { get; set; } = "";
+    /// <summary>True = Tempo never sends this client's payment reminders by itself (you can still send them from your mail app). Synced with the client.</summary>
+    public bool NoAutoReminders { get; set; }
     public override string ToString() => Name;
 }
 

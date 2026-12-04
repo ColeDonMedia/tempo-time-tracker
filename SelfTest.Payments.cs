@@ -13,6 +13,7 @@ public static partial class SelfTest
         PayLinkResolverTests();
         ContactAndReceivableTests();
         SquareReminderTests();
+        AutoSendTests();
     }
 
     static void ReminderNoticeTests()

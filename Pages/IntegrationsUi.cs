@@ -29,7 +29,7 @@ public static class IntegrationsUi
     };
 
     /// <summary>Masked key field styled like the other inputs.</summary>
-    static (Border Box, PasswordBox Pwd) Secret(string label)
+    internal static (Border Box, PasswordBox Pwd) Secret(string label)
     {
         var p = new PasswordBox { BorderThickness = new Thickness(0), Background = System.Windows.Media.Brushes.Transparent, Padding = new Thickness(12, 9, 12, 9), VerticalContentAlignment = VerticalAlignment.Center };
         p.SetResourceReference(Control.ForegroundProperty, "TextBrush");

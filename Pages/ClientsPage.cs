@@ -60,6 +60,7 @@ public class ClientsPage : PageBase
         sp.Children.Add(Ui.Text(string.IsNullOrWhiteSpace(c.Email) ? " " : c.Email, 13, "MutedBrush"));
         var reach = string.Join("  ·  ", new[] { c.ContactName, c.Phone }.Where(x => !string.IsNullOrWhiteSpace(x)));
         if (reach.Length > 0) sp.Children.Add(Ui.Text(reach, 12.5, "MutedBrush").WithMargin(0, 2, 0, 0));
+        if (c.NoAutoReminders) sp.Children.Add(Ui.Text("No automatic reminder emails", 12, "WarnBrush").WithMargin(0, 2, 0, 0));
         sp.Children.Add(StatRow(("PROJECTS", projects.Count.ToString()), ("UNBILLED", Fmt.Money(unbilled)), ("OUTSTANDING", Fmt.Money(outstanding))));
 
         var actions = new WrapPanel { Margin = new Thickness(0, 14, 0, 0) };
@@ -148,7 +149,9 @@ public class ClientsPage : PageBase
         body.Children.Add(Two(Ui.Field("DEFAULT RATE", rate), Ui.Field("CURRENCY", cur)));
         body.Children.Add(Two(Ui.Field("PAYMENT TERMS (DAYS)", terms), Ui.Field("DEFAULT TAX %", tax)));
         var rc = Ui.Check("Reverse charge: business customer in another EU country (invoices carry no VAT)", editing?.ReverseCharge == true);
-        body.Children.Add(rc.WithMargin(0, 0, 0, 14));
+        body.Children.Add(rc.WithMargin(0, 0, 0, 8));
+        var noAuto = Ui.Check("Never send automatic reminder emails to this client", editing?.NoAutoReminders == true);
+        body.Children.Add(noAuto.WithMargin(0, 0, 0, 14));
         body.Children.Add(Ui.Field("NOTES", notes));
         body.Children.Add(err);
 
@@ -164,7 +167,7 @@ public class ClientsPage : PageBase
             var c = editing ?? new Client();
             var oldEmail = editing?.Email ?? "";
             c.Name = name.Text.Trim(); c.ContactName = contact.Text.Trim(); c.Phone = phone.Text.Trim(); InvoiceContacts.SetEmailByUser(c, email.Text.Trim()); c.Address = address.Text.Trim(); c.TaxId = taxId.Text.Trim(); c.Notes = notes.Text.Trim();
-            c.DefaultRate = rateV; c.TaxPercent = taxV; c.PaymentTermsDays = termsV; c.ReverseCharge = rc.IsChecked == true;
+            c.DefaultRate = rateV; c.TaxPercent = taxV; c.PaymentTermsDays = termsV; c.ReverseCharge = rc.IsChecked == true; c.NoAutoReminders = noAuto.IsChecked == true;
             c.Currency = (string)cur.SelectedItem == defaultCur ? "" : (string)cur.SelectedItem;
             if (editing == null) d.Clients.Add(c);
             // keep the text copy on each project (and its contact details) in step with the client record

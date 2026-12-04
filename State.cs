@@ -78,7 +78,7 @@ public static class State
     {
         Data.Projects ??= new(); Data.Sessions ??= new(); Data.Invoices ??= new();
         Data.Settings ??= new(); Data.Billing ??= new(); Data.Timer ??= new();
-        Data.Clients ??= new(); Data.Expenses ??= new(); Data.Trash ??= new(); Data.Recurring ??= new();
+        Data.Clients ??= new(); Data.Expenses ??= new(); Data.Trash ??= new(); Data.Recurring ??= new(); Data.SenderClaims ??= new();
         foreach (var s in Data.Sessions) s.Tags ??= new();
         foreach (var p in Data.Projects) { p.Milestones ??= new(); p.Notes ??= ""; }
         foreach (var p in Data.Projects) NormalizeRecord(p);

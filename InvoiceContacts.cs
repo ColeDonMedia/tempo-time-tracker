@@ -36,7 +36,7 @@ public static class InvoiceContacts
         return to.Length > 0 && string.Equals(to, (c.Email ?? "").Trim(), StringComparison.OrdinalIgnoreCase) ? to : null;
     }
 
-    static Client? ClientOf(Invoice inv, Workspace d)
+    internal static Client? ClientOf(Invoice inv, Workspace d)
     {
         var cid = inv.ClientId;
         if (string.IsNullOrEmpty(cid) && !string.IsNullOrEmpty(inv.ProjectId)) cid = d.Projects.FirstOrDefault(p => p.Id == inv.ProjectId)?.ClientId ?? "";

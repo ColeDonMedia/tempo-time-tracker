@@ -114,7 +114,7 @@ public static class Sync
     static List<Kind> Kinds(Workspace w) => new()
     {
         new("Session", w.Sessions, typeof(Session)), new("Project", w.Projects, typeof(Project)), new("Client", w.Clients, typeof(Client)),
-        new("Invoice", w.Invoices, typeof(Invoice)), new("Expense", w.Expenses, typeof(Expense)), new("Recurring", w.Recurring, typeof(RecurringInvoice)),
+        new("Invoice", w.Invoices, typeof(Invoice)), new("Expense", w.Expenses, typeof(Expense)), new("Recurring", w.Recurring, typeof(RecurringInvoice)), new("SenderClaim", w.SenderClaims, typeof(SenderClaim)),
     };
 
     static string IdOf(object o) => o.GetType().GetProperty("Id")?.GetValue(o) as string ?? "";
@@ -137,6 +137,7 @@ public static class Sync
                 SquareSync.SanitizeLink(i);
                 break;
             case Expense e: e.ReceiptPath = ""; break;
+            case SenderClaim c: c.Id = SenderClaim.TheId; c.DeviceId = new string((c.DeviceId ?? "").Where(ch => !char.IsControl(ch)).Take(80).ToArray()); break;
         }
     }
 

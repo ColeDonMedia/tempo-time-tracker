@@ -161,6 +161,8 @@ public static class IntegrationClient
 
     // ---------- Stripe: mark invoices paid ----------
     public static DateTime? LastStripeCheckUtc { get; private set; }
+    /// <summary>When a Stripe check last finished without an error (the start of a check does not count).</summary>
+    public static DateTime? LastStripeOkUtc { get; internal set; }
     public static string? LastStripeError { get; private set; }
     /// <summary>Not an error: e.g. "too many payments to check them all".</summary>
     public static string? StripeNote { get; private set; }
@@ -174,7 +176,7 @@ public static class IntegrationClient
         LastStripeCheckUtc = DateTime.UtcNow;
         if (SecretStore.Get(Dir, Stripe) is not string sk) return new();
         var open = State.Data.Invoices.Where(i => i.Kind == "Invoice" && i.Status == "Issued" && StripeSync.IsPaymentLink(i.PayLink)).ToList();
-        if (open.Count == 0) return new();
+        if (open.Count == 0) { LastStripeError = null; LastStripeOkUtc = DateTime.UtcNow; return new(); }
         var since = new DateTimeOffset(open.Min(i => i.IssuedUtc).AddDays(-1), TimeSpan.Zero).ToUnixTimeSeconds();
         using var http = Client();
         var payments = new List<StripePayment>();
@@ -197,7 +199,7 @@ public static class IntegrationClient
             catch { more = false; break; }
         }
         // a very busy Stripe account: say so instead of silently missing older payments
-        LastStripeError = null;
+        LastStripeError = null; LastStripeOkUtc = DateTime.UtcNow;
         StripeNote = more ? Loc.T("Your Stripe account has more than 1,000 payments since the oldest open invoice; older ones weren't checked. Record those by hand.") : null;
         var changed = StripeSync.Apply(payments, State.Data.Invoices);
         if (changed.Count > 0) State.Notify();
@@ -207,6 +209,8 @@ public static class IntegrationClient
     // ---------- Square: send invoices, bring payments back ----------
     static string SquareApi => SquareSync.Api(State.Data.Settings.SquareSandbox);
     public static DateTime? LastSquareCheckUtc { get; private set; }
+    /// <summary>When a Square check last finished without an error.</summary>
+    public static DateTime? LastSquareOkUtc { get; internal set; }
     public static string? LastSquareError { get; private set; }
     static readonly HashSet<string> squareBusy = new();
     public static bool SquareBusy(Invoice inv) => squareBusy.Contains(inv.Id);
@@ -400,7 +404,7 @@ public static class IntegrationClient
         var sandbox = State.Data.Settings.SquareSandbox;
         var open = State.Data.Invoices.Where(i => i.Kind == "Invoice" && i.Status == "Issued" && i.SquareInvoiceId.Length > 0 && i.SquareSandbox == sandbox && !SquareClosed.Contains(i.SquareStatus) && !squareBusy.Contains(i.Id))
                                       .OrderByDescending(i => i.IssuedUtc).Take(50).ToList();
-        if (open.Count == 0) { LastSquareError = null; return changed; }
+        if (open.Count == 0) { LastSquareError = null; LastSquareOkUtc = DateTime.UtcNow; return changed; }
         using var http = Client();
         bool touched = false;
         foreach (var inv in open)
@@ -411,7 +415,7 @@ public static class IntegrationClient
             if (SquareSync.Apply(inv, st, DateTime.UtcNow)) changed.Add(inv);
             touched |= before != inv.SquareStatus || changed.Contains(inv);
         }
-        LastSquareError = null;
+        LastSquareError = null; LastSquareOkUtc = DateTime.UtcNow;
         if (touched) State.Notify();
         return changed;
     }
