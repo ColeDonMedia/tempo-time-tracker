@@ -54,7 +54,7 @@
 - **Undo** for every delete, plus a *Recently deleted* list in Settings.
 
 ### Clients, projects and money
-- **Clients** as real records: contact details, tax ID, default rate, currency and payment terms. Each **project** has its own hourly rate.
+- **Clients** as real records: email, phone, billing contact, tax ID, default rate, currency and payment terms. Each **project** has its own hourly rate, or a **flat rate** (fixed fee) billed in parts as the work goes, plus an optional **job-site address** and **job status** (Lead, Scheduled, In progress, Done).
 - **Budgets**: hours, amount, fixed fee or monthly retainer, with alerts at 80% and 100%.
 - **Expenses** with receipt files, billable onto invoices.
 - **Reports**: filter by date, client, project or tag, group by any of them (or by team member), and export to CSV or PDF.
@@ -65,8 +65,11 @@
 - Live preview and PDF export with tax, discounts, PO number, due date, 14 currencies, your logo and payment instructions.
 - **Three templates** (Classic, Minimal, Bold) and an optional **timesheet page**.
 - **Quotes** that turn into invoices in one click, and **recurring invoices** for retainers.
-- **Partial payments**, **late fees**, and a **pay-now link with a QR code**.
-- Paid, Partial, Overdue and Void at a glance. Billed entries are marked, so nothing is invoiced twice.
+- **Invoices without a project** for one-off jobs, and **quantity and unit** on each line (for example 3 × visit).
+- **Partial payments** with a **payment method** (Venmo, Stripe, Square, cash, check, bank transfer), **late fees**, and *Mark as unpaid* to undo a payment recorded by mistake.
+- **Get paid by Venmo or Stripe**: add your Venmo username or a Stripe payment link and each invoice carries a **pay-now link and QR code** for the amount still owing. Payments are optional, and Tempo never stores card or bank details.
+- **Reminders due**: the Invoices page lists overdue invoices until you send a reminder or snooze it, with Windows notifications. *Mark as sent* records invoices you sent outside Tempo.
+- Paid, Partial, Overdue and Void at a glance, and **receivables** on the Overview (outstanding and overdue, per currency). Billed entries are marked, so nothing is invoiced twice.
 - **Taxes**: a second tax line (for example GST + PST), **EU reverse charge** with the required wording, and a **tax report** per tax and currency.
 - **Email from Tempo**: opens a ready-to-send email in your mail app with the PDF attached, in the invoice's language. You always press Send yourself. Overdue invoices get a **payment reminder** button.
 
@@ -182,7 +185,7 @@ Use *Settings → About → Report a problem*. It opens a pre-filled GitHub issu
 
 ## AI assistants
 
-Let Claude (or any app that supports MCP) read your projects and invoices, and, only if you switch it on in *Settings → AI assistants*, add projects, clients and milestones or create invoices. It can never delete anything, and invoices are only ever opened as email drafts for you to send. Tempo does not read your email; the assistant uses its own email connection. Step-by-step setup for Claude Desktop, Claude Code and other apps: [docs/ai-assistants.md](docs/ai-assistants.md).
+Let Claude (or any app that supports MCP) read your projects and invoices, and, only if you switch it on in *Settings → AI assistants*, add projects, clients and milestones, create invoices, record payments and list overdue invoices. It can never delete anything, invoices are only ever opened as email drafts for you to send, and reminders it writes are text only. Tempo caps what it can do (20 invoices an hour, no duplicate payments) and tells you each time it changes something. Tempo does not read your email; the assistant uses its own email connection. Step-by-step setup for Claude Desktop, Claude Code and other apps: [docs/ai-assistants.md](docs/ai-assistants.md).
 
 ## Privacy
 
