@@ -10,7 +10,22 @@ public static class Backdrop
 {
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
     [DllImport("dwmapi.dll")] static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref Margins m);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] static extern IntPtr SetWindowLongPtr(IntPtr hwnd, int index, IntPtr value);
     [StructLayout(LayoutKind.Sequential)] struct Margins { public int L, R, T, B; }
+    const int GWL_STYLE = -16; const long WS_SYSMENU = 0x00080000;
+
+    /// <summary>
+    /// With the glass frame extended over the whole window, Windows paints its own minimize / maximize / close
+    /// buttons under ours. They line up only in the normal state; maximized, ours move inside the screen edge
+    /// and both sets show (a doubled, ghosted look). Without WS_SYSMENU Windows draws no caption buttons.
+    /// </summary>
+    static void NativeCaptionButtons(IntPtr h, bool show)
+    {
+        var style = GetWindowLongPtr(h, GWL_STYLE).ToInt64();
+        var want = show ? style | WS_SYSMENU : style & ~WS_SYSMENU;
+        if (want != style) SetWindowLongPtr(h, GWL_STYLE, new IntPtr(want));
+    }
 
     public static bool Supported => Environment.OSVersion.Version.Build >= 22621;
 
@@ -46,6 +61,7 @@ public static class Backdrop
             var none = new Margins();
             DwmExtendFrameIntoClientArea(h, ref none);
             w.SetResourceReference(Window.BackgroundProperty, "BgBrush");
+            NativeCaptionButtons(h, true);
             return;
         }
         int type = mode == "Acrylic" ? 3 : 2;                         // DWMSBT_TRANSIENTWINDOW / DWMSBT_MAINWINDOW
@@ -54,5 +70,6 @@ public static class Backdrop
         var all = new Margins { L = -1, R = -1, T = -1, B = -1 };
         DwmExtendFrameIntoClientArea(h, ref all);
         w.Background = Brushes.Transparent;
+        NativeCaptionButtons(h, false);
     }
 }

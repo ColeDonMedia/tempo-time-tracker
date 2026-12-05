@@ -6,7 +6,7 @@
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14"
         Foreground="{DynamicResource TextBrush}" UseLayoutRounding="True"
         TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="ClearType">
-    <!-- The glass runs all the way to the top edge; Windows still draws the minimize / maximize / close buttons over it. -->
+    <!-- The glass runs all the way to the top edge; our own minimize / maximize / close buttons sit on it (Backdrop hides Windows' copies). -->
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="36" ResizeBorderThickness="6" GlassFrameThickness="-1"
                             UseAeroCaptionButtons="False" CornerRadius="0"/>
