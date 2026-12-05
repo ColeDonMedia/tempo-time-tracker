@@ -47,12 +47,19 @@ public static partial class SelfTest
         System.IO.File.WriteAllLines(System.IO.Path.Combine(OutDir, "qr-manifest.txt"), QrFiles.Select(q => q.File + "	" + q.Text));
     }
 
-    static Session S(string pid, double hours, decimal rate, bool billable = true, int daysAgo = 0) => new()
+    // Past days end at local noon, so a session of a few hours never straddles midnight whatever time the suite runs
+    // (ending "now minus N days" put a 2 h session on two calendar days when CI ran just after midnight).
+    static Session S(string pid, double hours, decimal rate, bool billable = true, int daysAgo = 0)
     {
-        ProjectId = pid, HourlyRate = rate, Billable = billable,
-        StartedAtUtc = DateTime.UtcNow.AddDays(-daysAgo).AddHours(-hours), EndedAtUtc = DateTime.UtcNow.AddDays(-daysAgo),
-        DurationMilliseconds = (long)(hours * 3600000)
-    };
+        var end = daysAgo == 0 ? DateTime.UtcNow
+            : TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(State.TodayLocal.AddDays(-daysAgo).AddHours(12), DateTimeKind.Unspecified), State.Tz);
+        return new()
+        {
+            ProjectId = pid, HourlyRate = rate, Billable = billable,
+            StartedAtUtc = end.AddHours(-hours), EndedAtUtc = end,
+            DurationMilliseconds = (long)(hours * 3600000)
+        };
+    }
 
     static void Tests()
     {
