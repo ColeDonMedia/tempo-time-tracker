@@ -24,7 +24,7 @@ public class InvoicesPage : PageBase
     StackPanel clientField = null!, rangeBox = null!, checksBox = null!; FrameworkElement groupField = null!;
     TextBox tax2Label = null!, tax2Pct = null!;
     CheckBox reverseCharge = null!;
-    TextBox number = null!, from = null!, to = null!, dueDays = null!, taxLabel = null!, taxPct = null!, discount = null!, po = null!, note = null!, payLink = null!, fixedAmount = null!;
+    TextBox number = null!, from = null!, to = null!, dueDays = null!, taxLabel = null!, taxPct = null!, discount = null!, po = null!, note = null!, payLink = null!, fixedAmount = null!, deposit = null!;
     CheckBox includeTime = null!, includeExpenses = null!, includeTimesheet = null!, billFixed = null!;
     StackPanel previewHost = null!, fixedRow = null!;
     TextBlock fixedNote = null!, fixedWarn = null!;
@@ -75,7 +75,7 @@ public class InvoicesPage : PageBase
         taxLabel = Ui.Input(s.TaxLabel, "Tax"); taxPct = Ui.Input(Fmt.Dec(s.DefaultTaxPercent), "0");
         tax2Label = Ui.Input("", "e.g. PST"); tax2Pct = Ui.Input("", "0");
         reverseCharge = Ui.Check("Reverse charge: the customer accounts for VAT (no tax added)", false);
-        discount = Ui.Input("0", "0"); po = Ui.Input("", "Optional");
+        discount = Ui.Input("0", "0"); deposit = Ui.Input("", "500 or 25%"); po = Ui.Input("", "Optional");
         note = Ui.Input(d.Billing.Note, "Thank you for your business.");
         payLink = Ui.Input(s.DefaultPayLink, "https://…");
         payAuto = !IsQuote && s.DefaultPayLinkVenmo && Venmo.IsValidUsername(s.VenmoUsername);
@@ -130,7 +130,7 @@ public class InvoicesPage : PageBase
         preset.SelectionChanged += (_, _) => { ApplyPreset(); Changed(); };
         group.SelectionChanged += (_, _) => Changed();
         template.SelectionChanged += (_, _) => Changed();
-        foreach (var t in new[] { number, from, to, dueDays, taxLabel, taxPct, tax2Label, tax2Pct, discount, po, note, fixedAmount }) t.TextChanged += (_, _) => Changed();
+        foreach (var t in new[] { number, from, to, dueDays, taxLabel, taxPct, tax2Label, tax2Pct, discount, deposit, po, note, fixedAmount }) t.TextChanged += (_, _) => Changed();
         payLink.TextChanged += (_, _) => { if (syncingPay) return; if (!building && !OurVenmoLink(payLink.Text)) payAuto = false; Changed(); };
         foreach (var c in new[] { includeTime, includeExpenses, includeTimesheet, billFixed, reverseCharge }) { c.Checked += (_, _) => Changed(); c.Unchecked += (_, _) => Changed(); }
         from.TextChanged += (_, _) => { if (!building && (string)preset.SelectedItem != "Custom" && !applying) preset.SelectedItem = "Custom"; };
@@ -155,6 +155,7 @@ public class InvoicesPage : PageBase
         form.Children.Add(Pair(Ui.Field("SECOND TAX (OPTIONAL)", tax2Label), Ui.Field("RATE %", tax2Pct)));
         form.Children.Add(reverseCharge.WithMargin(0, 0, 0, 14));
         form.Children.Add(Pair(Ui.Field("DISCOUNT %", discount), IsQuote ? new StackPanel() : Ui.Field("TEMPLATE", template)));
+        if (!IsQuote) form.Children.Add(Ui.Field("DEPOSIT REQUESTED (OPTIONAL)", deposit));
         if (!IsQuote)
         {
             bool venmoOn = Venmo.IsValidUsername(s.VenmoUsername);
@@ -268,6 +269,8 @@ public class InvoicesPage : PageBase
         if (!Ui.TryDec(taxPct.Text.Length == 0 ? "0" : taxPct.Text, out var tax) || tax < 0 || tax > 100) { error = "Tax % should be between 0 and 100."; return null; }
         if (!Ui.TryDec(tax2Pct.Text.Length == 0 ? "0" : tax2Pct.Text, out var tax2) || tax2 < 0 || tax2 > 100) { error = "Tax % should be between 0 and 100."; return null; }
         if (!Ui.TryDec(discount.Text.Length == 0 ? "0" : discount.Text, out var disc) || disc < 0 || disc > 100) { error = "Discount % should be between 0 and 100."; return null; }
+        (decimal? depFixed, decimal? depPct) = (null, null);
+        if (!IsQuote) { try { (depFixed, depPct) = Deposits.Parse(deposit.Text); } catch (InvoiceException ex) { error = ex.Message; return null; } }
         if (!int.TryParse(dueDays.Text.Length == 0 ? "0" : dueDays.Text, out var due) || due < 0 || due > 365) { error = "Due days should be a number from 0 to 365."; return null; }
 
         decimal? fixedFee = null;
@@ -280,7 +283,7 @@ public class InvoicesPage : PageBase
         {
             Kind = Kind, Number = number.Text, From = f, To = t, Grouping = (string)group.SelectedItem!, DueDays = due,
             TaxLabel = taxLabel.Text, TaxPercent = tax, Tax2Label = tax2Label.Text, Tax2Percent = tax2, ReverseCharge = reverseCharge.IsChecked == true,
-            DiscountPercent = disc, PoNumber = po.Text, Note = note.Text, PayLink = IsQuote ? "" : payLink.Text, Template = (string)template.SelectedItem!,
+            DiscountPercent = disc, DepositFixed = depFixed, DepositPercent = depPct, PoNumber = po.Text, Note = note.Text, PayLink = IsQuote ? "" : payLink.Text, Template = (string)template.SelectedItem!,
             IncludeTime = !none && includeTime.IsChecked == true, IncludeExpenses = !none && includeExpenses.IsChecked == true, IncludeTimesheet = !none && includeTimesheet.IsChecked == true,
             FixedFee = fixedFee, CustomLines = custom,
             AllowFixedFeeOverrun = true,   // the page warns under the amount instead; only a person sees it, assistants never overrun
@@ -423,6 +426,7 @@ public class InvoicesPage : PageBase
                 Tot($"{Loc.T(tl.Label)} ({Fmt.Dec(tl.Percent)}%)", Fmt.Money(InvoiceService.TaxFor(taxable, tl.Percent), inv.Currency));
             if (inv.ReverseCharge) Tot(Loc.T("VAT reverse charge"), Fmt.Money(0, inv.Currency));
             Tot(IsQuote ? Loc.T("Total").ToUpperInvariant() : Loc.T("TOTAL DUE"), Fmt.Money(inv.GrandTotal, inv.Currency), true);
+            foreach (var (dk, dv) in Deposits.Rows(inv)) Tot(Loc.T(dk), dv);
             var shownPay = IsQuote ? "" : PayLinks.ForInvoice(inv);   // Venmo links carry the balance; paid invoices show none
             if (shownPay.Length > 0)
             {

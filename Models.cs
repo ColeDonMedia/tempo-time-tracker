@@ -206,6 +206,9 @@ public class Invoice
     public string ClientId { get; set; } = "";
     public List<Payment> Payments { get; set; } = new();
     public decimal LateFeeAmount { get; set; }
+    /// <summary>Deposit requested up front: a fixed amount or a percent of the total (null = none). Display only; see <see cref="Deposits"/>.</summary>
+    public decimal? DepositFixed { get; set; }
+    public decimal? DepositPercent { get; set; }
     public string PayLink { get; set; } = "";
     public string Template { get; set; } = "Classic";
     public bool IncludeTimesheet { get; set; }

@@ -28,6 +28,7 @@ public static class InvoiceService
         public string Tax2Label = ""; public decimal Tax2Percent;
         public bool ReverseCharge;
         public decimal DiscountPercent;
+        public decimal? DepositFixed, DepositPercent;                // "deposit requested": at most one of them
         public string PoNumber = "", Note = "", PayLink = "", Template = "Classic";
         public bool IncludeTime = true, IncludeExpenses = true, IncludeTimesheet;
         public decimal? FixedFee;                                   // null = no fixed-fee line
@@ -99,6 +100,7 @@ public static class InvoiceService
         }
         if (o.TaxPercent < 0 || o.TaxPercent > 100 || o.Tax2Percent < 0 || o.Tax2Percent > 100) throw new InvoiceException("Tax % should be between 0 and 100.");
         if (o.DiscountPercent < 0 || o.DiscountPercent > 100) throw new InvoiceException("Discount % should be between 0 and 100.");
+        if (o.DepositFixed is < 0 || o.DepositPercent is < 0 or > 100) throw new InvoiceException("The deposit should be an amount like 500 or a percent like 25%.");
         if (o.DueDays < 0 || o.DueDays > 365) throw new InvoiceException("Due days should be a number from 0 to 365.");
 
         var lines = new List<InvoiceLine>(); var sessions = new List<Session>(); var expenses = new List<Expense>();
@@ -143,6 +145,7 @@ public static class InvoiceService
         if (o.Tax2Percent > 0)
             inv.Taxes = new() { new TaxLine { Label = inv.TaxLabel, Percent = o.TaxPercent }, new TaxLine { Label = string.IsNullOrWhiteSpace(o.Tax2Label) ? "Tax" : o.Tax2Label.Trim(), Percent = o.Tax2Percent } };
         inv.ReverseCharge = o.ReverseCharge;
+        if (!quote) { inv.DepositFixed = o.DepositFixed is > 0m ? o.DepositFixed : null; inv.DepositPercent = o.DepositFixed is > 0m ? null : o.DepositPercent is > 0m ? o.DepositPercent : null; }
         inv.ClientTaxId = client?.TaxId ?? "";
         ApplyTotals(inv);
         return new InvoiceDraft { Invoice = inv, Sessions = sessions, Expenses = expenses };
@@ -498,6 +501,7 @@ public static class InvoiceService
             rows.Add((Tr("BALANCE DUE"), Mo(inv.Balance), true));
         }
         else rows.Add((Tr("TOTAL DUE"), Mo(inv.GrandTotal), true));
+        foreach (var (dk, dv) in Deposits.Rows(inv)) rows.Add((Tr(dk), dv, false));
         double totH = rows.Count * 18 + 30;
         y += 18;
         if (y + totH > limit) { page = w.AddPage(PW, PH); y = M; }

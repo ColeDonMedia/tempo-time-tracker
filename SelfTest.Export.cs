@@ -10,6 +10,7 @@ public static partial class SelfTest
         try
         {
             CsvExportTests();
+            DepositTests();
         }
         finally { State.Data = keep; Loc.Set(keepLang); }
     }
@@ -113,5 +114,81 @@ public static partial class SelfTest
         Check("csv lines: a header and one row per line", lrows.Count == 3 && lrows[0].StartsWith("Invoice number,Line,Description,Kind,Quantity,Unit,Rate,Amount,Currency"), string.Join(" | ", lrows));
         Check("csv lines: quantity, rate and amount are invariant, text is quoted", lrows[1] == "INV-9,1,Design,Time,1.50,,100.00,150.00,USD" && lrows[2].Contains("\"Stock, \"\"photos\"\"\"") && lrows[2].EndsWith(",40.00,USD"), string.Join(" | ", lrows));
         Check("csv lines: an empty set is just the header", CsvRows(InvoiceCsv.LineItems(Array.Empty<Invoice>())).Count == 1);
+    }
+
+    static void DepositTests()
+    {
+        Invoice Dep(decimal total, string cur = "USD") { var i = CsvInv("D-1", "Acme", total, 1m, cur); return i; }
+        var a = Dep(1000m);
+        Check("deposit: none requested means no deposit and no rows", Deposits.Due(a) == null && Deposits.Rows(a).Count == 0);
+        a.DepositFixed = 250m;
+        Check("deposit: a fixed amount is due now", Deposits.Due(a) == 250m);
+        var rows = Deposits.Rows(a);
+        Check("deposit: the PDF rows say 'Deposit due now' and 'Balance after deposit'", rows.Count == 2 && rows[0] == ("Deposit due now", "$250.00") && rows[1] == ("Balance after deposit", "$750.00"), string.Join("|", rows));
+        var b = Dep(1000m); b.DepositPercent = 30m;
+        Check("deposit: a percent is taken of the total", Deposits.Due(b) == 300m);
+        var c = Dep(333.33m); c.DepositPercent = 33m;
+        Check("deposit: a percent rounds to cents (109.9989 -> 110.00)", Deposits.Due(c) == 110.00m, Deposits.Due(c).ToString());
+        var h = Dep(0.05m); h.DepositPercent = 50m;
+        Check("deposit: halves round away from zero (0.025 -> 0.03)", Deposits.Due(h) == 0.03m, Deposits.Due(h).ToString());
+        var jp = Dep(1005m, "JPY"); jp.DepositPercent = 50m;
+        Check("deposit: JPY has no decimals (502.5 -> 503)", Deposits.Due(jp) == 503m, Deposits.Due(jp).ToString());
+        var jr = Deposits.Rows(jp);
+        Check("deposit: JPY rows are whole yen", jr[0].Value == "¥503" && jr[1].Value == "¥502", string.Join("|", jr));
+        var big = Dep(100m); big.DepositFixed = 500m;
+        Check("deposit: more than the total is clamped to the total", Deposits.Due(big) == 100m && Deposits.Rows(big)[1].Value == "$0.00");
+        var pc = Dep(100m); pc.DepositPercent = 150m;
+        Check("deposit: over 100 percent is clamped to the total", Deposits.Due(pc) == 100m);
+        var zero = Dep(100m); zero.DepositFixed = 0m; zero.DepositPercent = 0m;
+        Check("deposit: zero means none", Deposits.Due(zero) == null);
+        var neg = Dep(100m); neg.DepositFixed = -5m;
+        Check("deposit: a negative deposit is ignored", Deposits.Due(neg) == null);
+        var q = Dep(100m); q.DepositFixed = 10m; q.Kind = "Quote";
+        Check("deposit: quotes never show one", Deposits.Due(q) == null && Deposits.Rows(q).Count == 0);
+        var pd = Dep(1000m); pd.DepositFixed = 250m; pd.Payments.Add(new Payment { Amount = 250m });
+        Check("deposit: nothing is 'due now' once the deposit is paid", Deposits.Rows(pd).Count == 0);
+        var part = Dep(1000m); part.DepositFixed = 250m; part.Payments.Add(new Payment { Amount = 100m });
+        Check("deposit: a part payment lowers what is due now; the balance logic is untouched", Deposits.Rows(part)[0].Value == "$150.00" && part.Balance == 900m && part.Status == "Issued");
+        var paid = Dep(1000m); paid.DepositFixed = 250m; paid.Status = "Paid";
+        var voidInv = Dep(1000m); voidInv.DepositFixed = 250m; voidInv.Status = "Void";
+        Check("deposit: paid and void invoices show none", Deposits.Rows(paid).Count == 0 && Deposits.Rows(voidInv).Count == 0);
+        var withLate = Dep(1000m); withLate.DepositPercent = 10m; withLate.LateFeeAmount = 50m;
+        Check("deposit: the status and balance of an invoice with a deposit are unchanged", withLate.Balance == 1050m && Deposits.Due(withLate) == 100m);
+
+        Check("deposit parse: empty means none", Deposits.Parse("") == (null, null) && Deposits.Parse("  ") == (null, null) && Deposits.Parse(null) == (null, null));
+        Check("deposit parse: a number is a fixed amount", Deposits.Parse("500") == (500m, null) && Deposits.Parse("1,250.50".Replace(",", "")) == (1250.50m, null));
+        Check("deposit parse: a trailing % is a percent", Deposits.Parse("25%") == (null, 25m) && Deposits.Parse(" 12.5 % ") == (null, 12.5m));
+        Check("deposit parse: zero is none", Deposits.Parse("0") == (null, null) && Deposits.Parse("0%") == (null, null));
+        Check("deposit parse: nonsense, negatives and percents over 100 throw", Throws(() => Deposits.Parse("abc")) && Throws(() => Deposits.Parse("-5")) && Throws(() => Deposits.Parse("101%")) && Throws(() => Deposits.Parse("5%%")));
+
+        // it flows through the builder and survives saving
+        var keep = State.Data;
+        try
+        {
+            State.Data = new Workspace(); State.Normalize();
+            var d = State.Data; d.Settings.CurrencyCode = "USD"; d.Billing.Name = "Studio";
+            d.Clients.Add(new Client { Id = "c1", Name = "Acme" });
+            d.InvoiceNumber = State.NextInvoiceNumber();
+            var o = InvoiceService.DefaultsFor(d.Clients[0]);
+            o.CustomLines.Add(new InvoiceLine { Description = "Build", Hours = 1, Rate = 1000, Amount = 1000m });
+            o.DepositPercent = 20m;
+            var inv = InvoiceService.Build(null, o, d.Clients[0]).Invoice;
+            Check("deposit: the builder stores the requested deposit on the invoice", inv.DepositPercent == 20m && inv.DepositFixed == null && Deposits.Due(inv) == 200m);
+            o.DepositPercent = null; o.DepositFixed = 75m;
+            Check("deposit: a fixed deposit is stored too", InvoiceService.Build(null, o, d.Clients[0]).Invoice.DepositFixed == 75m);
+            o.DepositFixed = null; o.DepositPercent = 120m;
+            Check("deposit: the builder rejects a percent over 100", Throws(() => InvoiceService.Build(null, o, d.Clients[0])));
+            o.DepositPercent = null;
+            Check("deposit: no request leaves both null", InvoiceService.Build(null, o, d.Clients[0]).Invoice is { DepositFixed: null, DepositPercent: null });
+            var json = System.Text.Json.JsonSerializer.Serialize(inv);
+            var back = System.Text.Json.JsonSerializer.Deserialize<Invoice>(json)!;
+            Check("deposit: it round-trips through JSON", back.DepositPercent == 20m && back.DepositFixed == null);
+            var old = System.Text.Json.JsonSerializer.Deserialize<Invoice>("{\"Number\":\"X\"}")!;
+            Check("deposit: an older file without the field loads as none", old.DepositFixed == null && old.DepositPercent == null);
+            string pdf = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "tempo-dep-" + Guid.NewGuid().ToString("N") + ".pdf");
+            try { inv.TimeZoneId = State.Tz.Id; InvoiceService.WritePdf(inv, pdf); Check("deposit: an invoice with a deposit still renders a PDF", new System.IO.FileInfo(pdf).Length > 500); }
+            finally { try { System.IO.File.Delete(pdf); } catch { } }
+        }
+        finally { State.Data = keep; }
     }
 }
