@@ -12,6 +12,7 @@ public static partial class SelfTest
             CsvExportTests();
             DepositTests();
             LateFeeTests();
+            UblTests();
         }
         finally { State.Data = keep; Loc.Set(keepLang); }
     }
@@ -254,5 +255,99 @@ public static partial class SelfTest
         Check("late fee undo: a fee the person changed since is left alone", kept.LateFeeAmount == 75m);
         var old = System.Text.Json.JsonSerializer.Deserialize<AppSettings>("{}")!;
         Check("late fee: an older settings file loads with the option off", !old.AutoLateFees);
+    }
+
+    static void UblTests()
+    {
+        const string Cbc = "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2", Cac = "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2", Ns = "urn:oasis:names:specification:ubl:schema:xsd:Invoice-2";
+        (System.Xml.XmlDocument Doc, System.Xml.XmlNamespaceManager M) Load(string xml)
+        {
+            var d = new System.Xml.XmlDocument(); d.LoadXml(xml);
+            var m = new System.Xml.XmlNamespaceManager(d.NameTable); m.AddNamespace("i", Ns); m.AddNamespace("cbc", Cbc); m.AddNamespace("cac", Cac);
+            return (d, m);
+        }
+        string V(System.Xml.XmlDocument d, System.Xml.XmlNamespaceManager m, string xp) => d.SelectSingleNode(xp, m)?.InnerText ?? "<missing>";
+        int N(System.Xml.XmlDocument d, System.Xml.XmlNamespaceManager m, string xp) => d.SelectNodes(xp, m)!.Count;
+        Invoice Mk(decimal tax = 0m, string cur = "USD")
+        {
+            var i = CsvInv("INV-2026-007", "Acme GmbH", 100m, 2.5m, cur, tax);
+            i.StudioName = "Studio Nord"; i.StudioEmail = "hi@studio.example"; i.StudioAddress = "1 Main St\nBerlin"; i.TaxId = "DE123456789";
+            i.ClientEmail = "ap@acme.example"; i.ClientAddress = "9 Side Rd, Paris"; i.ClientTaxId = "FR99887766"; i.PoNumber = "PO-77";
+            i.PaymentInstructions = "IBAN DE00 1234"; i.Note = "Thanks";
+            InvoiceService.ApplyTotals(i); return i;
+        }
+        var a = Mk(19m);
+        var xml = Ubl.Build(a);
+        var (d, m) = Load(xml);
+        Check("ubl: the output is well-formed XML with the UBL invoice root", d.DocumentElement!.LocalName == "Invoice" && d.DocumentElement.NamespaceURI == Ns);
+        Check("ubl: it starts with a UTF-8 declaration", xml.StartsWith("<?xml version=\"1.0\" encoding=\"utf-8\"?>"), xml[..Math.Min(60, xml.Length)]);
+        Check("ubl: customization and profile ids are the Peppol BIS 3.0 ones", V(d, m, "/i:Invoice/cbc:CustomizationID") == "urn:cen.eu:en16931:2017#compliant#urn:fdc:peppol.eu:2017:poacc:billing:3.0" && V(d, m, "/i:Invoice/cbc:ProfileID") == "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0");
+        Check("ubl: number, type code and currency", V(d, m, "/i:Invoice/cbc:ID") == "INV-2026-007" && V(d, m, "/i:Invoice/cbc:InvoiceTypeCode") == "380" && V(d, m, "/i:Invoice/cbc:DocumentCurrencyCode") == "USD");
+        Check("ubl: issue and due dates are ISO", V(d, m, "/i:Invoice/cbc:IssueDate") == "2026-03-05" && V(d, m, "/i:Invoice/cbc:DueDate") == "2026-04-04");
+        Check("ubl: buyer reference carries the PO number", V(d, m, "/i:Invoice/cbc:BuyerReference") == "PO-77");
+        Check("ubl: supplier party", V(d, m, "//cac:AccountingSupplierParty/cac:Party/cac:PartyLegalEntity/cbc:RegistrationName") == "Studio Nord" && V(d, m, "//cac:AccountingSupplierParty/cac:Party/cac:PartyTaxScheme/cbc:CompanyID") == "DE123456789" && V(d, m, "//cac:AccountingSupplierParty/cac:Party/cac:Contact/cbc:ElectronicMail") == "hi@studio.example");
+        Check("ubl: customer party", V(d, m, "//cac:AccountingCustomerParty/cac:Party/cac:PartyLegalEntity/cbc:RegistrationName") == "Acme GmbH" && V(d, m, "//cac:AccountingCustomerParty/cac:Party/cac:PartyTaxScheme/cbc:CompanyID") == "FR99887766");
+        Check("ubl: payment means is a credit transfer that points at the invoice number", V(d, m, "//cac:PaymentMeans/cbc:PaymentMeansCode") == "30" && V(d, m, "//cac:PaymentMeans/cbc:PaymentID") == "INV-2026-007" && V(d, m, "//cac:PaymentMeans/cbc:InstructionNote") == "IBAN DE00 1234");
+        Check("ubl: one invoice line with quantity, unit, price and amount", N(d, m, "//cac:InvoiceLine") == 1 && V(d, m, "//cac:InvoiceLine/cbc:InvoicedQuantity") == "2.5" && V(d, m, "//cac:InvoiceLine/cbc:InvoicedQuantity/@unitCode") == "HUR" && V(d, m, "//cac:InvoiceLine/cac:Price/cbc:PriceAmount") == "100.00" && V(d, m, "//cac:InvoiceLine/cbc:LineExtensionAmount") == "250.00");
+        Check("ubl: the line carries its tax category S and percent", V(d, m, "//cac:InvoiceLine/cac:Item/cac:ClassifiedTaxCategory/cbc:ID") == "S" && V(d, m, "//cac:InvoiceLine/cac:Item/cac:ClassifiedTaxCategory/cbc:Percent") == "19");
+        Check("ubl: one TaxSubtotal, category S, percent 19", N(d, m, "//cac:TaxTotal/cac:TaxSubtotal") == 1 && V(d, m, "//cac:TaxSubtotal/cac:TaxCategory/cbc:ID") == "S" && V(d, m, "//cac:TaxSubtotal/cbc:TaxableAmount") == "250.00" && V(d, m, "//cac:TaxSubtotal/cbc:TaxAmount") == "47.50");
+        Check("ubl: totals equal the invoice totals", V(d, m, "/i:Invoice/cac:TaxTotal/cbc:TaxAmount") == "47.50" && V(d, m, "//cac:LegalMonetaryTotal/cbc:LineExtensionAmount") == "250.00" && V(d, m, "//cac:LegalMonetaryTotal/cbc:TaxExclusiveAmount") == "250.00" && V(d, m, "//cac:LegalMonetaryTotal/cbc:TaxInclusiveAmount") == "297.50" && V(d, m, "//cac:LegalMonetaryTotal/cbc:PayableAmount") == "297.50", V(d, m, "//cac:LegalMonetaryTotal/cbc:TaxInclusiveAmount"));
+        Check("ubl: currencyID is set on every amount", d.SelectNodes("//cbc:TaxAmount|//cbc:PayableAmount|//cbc:LineExtensionAmount|//cbc:PriceAmount", m)!.Cast<System.Xml.XmlNode>().All(n => n.Attributes?["currencyID"]?.Value == "USD"));
+        Check("ubl: output is deterministic", Ubl.Build(a) == xml);
+        Check("ubl: dates and numbers do not depend on the culture", WithCulture("de-DE", () => Ubl.Build(a)) == xml && WithCulture("ar-SA", () => Ubl.Build(a)) == xml);
+
+        // discount, prepayment and a late fee still add up
+        var disc = Mk(10m); disc.DiscountPercent = 10m; InvoiceService.ApplyTotals(disc);
+        var (dd, dm) = Load(Ubl.Build(disc));
+        Check("ubl: a discount becomes a document allowance and the totals still equal the invoice", V(dd, dm, "/i:Invoice/cac:AllowanceCharge/cbc:ChargeIndicator") == "false" && V(dd, dm, "/i:Invoice/cac:AllowanceCharge/cbc:Amount") == "25.00" && V(dd, dm, "//cac:LegalMonetaryTotal/cbc:AllowanceTotalAmount") == "25.00" && V(dd, dm, "//cac:LegalMonetaryTotal/cbc:TaxExclusiveAmount") == "225.00" && V(dd, dm, "//cac:LegalMonetaryTotal/cbc:TaxInclusiveAmount") == disc.Total.ToString("F2", System.Globalization.CultureInfo.InvariantCulture), V(dd, dm, "//cac:LegalMonetaryTotal/cbc:TaxInclusiveAmount"));
+        var pay = Mk(0m); pay.Payments.Add(new Payment { Amount = 100m }); pay.LateFeeAmount = 10m;
+        var (pd, pm) = Load(Ubl.Build(pay));
+        Check("ubl: a payment is Prepaid and the late fee a charge; payable equals the balance", V(pd, pm, "//cac:LegalMonetaryTotal/cbc:PrepaidAmount") == "100.00" && V(pd, pm, "//cac:LegalMonetaryTotal/cbc:ChargeTotalAmount") == "10.00" && V(pd, pm, "//cac:LegalMonetaryTotal/cbc:PayableAmount") == pay.Balance.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) && pay.Balance == 160m);
+
+        // no tax at all
+        var (zd, zm) = Load(Ubl.Build(Mk(0m)));
+        Check("ubl: an invoice without tax still has a zero-rated (Z) TaxSubtotal", N(zd, zm, "//cac:TaxSubtotal") == 1 && V(zd, zm, "//cac:TaxSubtotal/cac:TaxCategory/cbc:ID") == "Z" && V(zd, zm, "//cac:TaxSubtotal/cbc:TaxAmount") == "0.00");
+
+        // multi-tax: one TaxSubtotal per rate
+        var mt = Mk(0m); mt.Taxes = new List<TaxLine> { new() { Label = "GST", Percent = 5m }, new() { Label = "PST", Percent = 7m } }; InvoiceService.ApplyTotals(mt);
+        var (md, mm) = Load(Ubl.Build(mt));
+        var pcts = md.SelectNodes("//cac:TaxSubtotal/cac:TaxCategory/cbc:Percent", mm)!.Cast<System.Xml.XmlNode>().Select(n => n.InnerText).ToList();
+        Check("ubl: two rates give two TaxSubtotals, each category S", pcts.SequenceEqual(new[] { "5", "7" }) && md.SelectNodes("//cac:TaxSubtotal/cac:TaxCategory/cbc:ID", mm)!.Cast<System.Xml.XmlNode>().All(n => n.InnerText == "S"), string.Join(",", pcts));
+        var sum = md.SelectNodes("//cac:TaxSubtotal/cbc:TaxAmount", mm)!.Cast<System.Xml.XmlNode>().Sum(n => decimal.Parse(n.InnerText, System.Globalization.CultureInfo.InvariantCulture));
+        Check("ubl: the subtotals add up to the invoice tax and total", sum == mt.TaxAmount && sum == 30m && V(md, mm, "/i:Invoice/cac:TaxTotal/cbc:TaxAmount") == "30.00" && V(md, mm, "//cac:LegalMonetaryTotal/cbc:TaxInclusiveAmount") == "280.00");
+
+        // reverse charge
+        var rc = Mk(0m); rc.ReverseCharge = true; InvoiceService.ApplyTotals(rc);
+        var (rd, rm) = Load(Ubl.Build(rc));
+        Check("ubl: reverse charge is category AE with an exemption reason, at zero tax", V(rd, rm, "//cac:TaxSubtotal/cac:TaxCategory/cbc:ID") == "AE" && V(rd, rm, "//cac:TaxSubtotal/cac:TaxCategory/cbc:Percent") == "0" && V(rd, rm, "//cac:TaxSubtotal/cac:TaxCategory/cbc:TaxExemptionReasonCode") == "VATEX-EU-AE" && V(rd, rm, "//cac:TaxSubtotal/cac:TaxCategory/cbc:TaxExemptionReason").Contains("everse charge") && V(rd, rm, "//cac:TaxSubtotal/cbc:TaxAmount") == "0.00" && V(rd, rm, "//cac:InvoiceLine/cac:Item/cac:ClassifiedTaxCategory/cbc:ID") == "AE");
+
+        // escaping
+        var esc = Mk(0m); esc.ClientName = "Smith & Sons <Ltd> \"Q\" \u00e9\u00fc\u65e5\u672c\U0001F600"; esc.Lines[0].Description = "R&D <phase 1> & more"; esc.Note = "a & b < c > d"; esc.PaymentInstructions = "x\u0001y";
+        var ex = Ubl.Build(esc); var (ed, em) = Load(ex);
+        Check("ubl: & < > and unicode are escaped and round-trip", V(ed, em, "//cac:AccountingCustomerParty//cac:PartyLegalEntity/cbc:RegistrationName") == esc.ClientName && V(ed, em, "//cac:InvoiceLine/cac:Item/cbc:Name") == "R&D <phase 1> & more" && V(ed, em, "/i:Invoice/cbc:Note") == "a & b < c > d" && ex.Contains("&amp;") && ex.Contains("&lt;") && !ex.Contains("<phase"));
+        Check("ubl: control characters that XML cannot hold are dropped, not thrown on", V(ed, em, "//cac:PaymentMeans/cbc:InstructionNote") == "xy");
+
+        // zero-decimal currency
+        var jp = Mk(10m, "JPY"); jp.Lines[0].Rate = 1005m; jp.Lines[0].Hours = 1m; jp.Lines[0].Amount = 1005m; InvoiceService.ApplyTotals(jp);
+        var (jd, jm) = Load(Ubl.Build(jp));
+        Check("ubl: JPY amounts have no decimals and still equal the invoice", V(jd, jm, "//cac:InvoiceLine/cbc:LineExtensionAmount") == "1005" && V(jd, jm, "//cac:LegalMonetaryTotal/cbc:TaxInclusiveAmount") == jp.Total.ToString("F0", System.Globalization.CultureInfo.InvariantCulture) && V(jd, jm, "//cac:LegalMonetaryTotal/cbc:PayableAmount") == jp.Balance.ToString("F0", System.Globalization.CultureInfo.InvariantCulture) && jd.SelectNodes("//cbc:TaxAmount", jm)!.Cast<System.Xml.XmlNode>().All(n => !n.InnerText.Contains('.')), V(jd, jm, "//cac:LegalMonetaryTotal/cbc:TaxInclusiveAmount"));
+
+        // other line kinds, quotes
+        var kinds = Mk(0m);
+        kinds.Lines.Add(new InvoiceLine { Description = "Printing", Kind = "Expense", Hours = 0, Rate = 0, Amount = 86.50m });
+        kinds.Lines.Add(new InvoiceLine { Description = "Stands", Kind = "Custom", Unit = "each", Hours = 3, Rate = 20m, Amount = 60m });
+        InvoiceService.ApplyTotals(kinds);
+        var (kd, km) = Load(Ubl.Build(kinds));
+        var lineSum = kd.SelectNodes("//cac:InvoiceLine/cbc:LineExtensionAmount", km)!.Cast<System.Xml.XmlNode>().Sum(n => decimal.Parse(n.InnerText, System.Globalization.CultureInfo.InvariantCulture));
+        Check("ubl: expense and custom lines carry their amounts, so the lines add up to the subtotal", N(kd, km, "//cac:InvoiceLine") == 3 && lineSum == kinds.Subtotal && V(kd, km, "//cac:InvoiceLine[3]/cbc:InvoicedQuantity/@unitCode") == "C62" && V(kd, km, "//cac:InvoiceLine[2]/cbc:InvoicedQuantity") == "1" && V(kd, km, "//cac:InvoiceLine[2]/cac:Price/cbc:PriceAmount") == "86.50");
+        var q = Mk(0m); q.Kind = "Quote";
+        Check("ubl: a quote cannot be exported as an e-invoice", Throws(() => Ubl.Build(q)));
+    }
+
+    static string WithCulture(string name, Func<string> f)
+    {
+        var old = System.Globalization.CultureInfo.CurrentCulture;
+        try { System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo(name); return f(); }
+        finally { System.Globalization.CultureInfo.CurrentCulture = old; }
     }
 }

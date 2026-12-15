@@ -698,6 +698,7 @@ public class InvoicesPage : PageBase
         if (SafeOpen.IsAllowed(inv.FilePath, null, ".pdf") && File.Exists(inv.FilePath))
             acts.Children.Add(Ui.IconBtn(Icons.Doc, "Open PDF", () => { if (!SafeOpen.Open(inv.FilePath, null, ".pdf")) State.Toast("That file couldn't be read.", true); }));
         acts.Children.Add(Ui.IconBtn(Icons.Download, "Re-export PDF", () => ReExport(inv)));
+        if (inv.Kind == "Invoice") acts.Children.Add(Ui.IconBtn(Icons.Doc, "Export e-invoice (UBL XML)", () => ExportUbl(inv)));
         if (inv.Status != "Void")
             acts.Children.Add(Ui.IconBtn(Icons.Mail, inv.Kind == "Quote" ? "Email quote" : "Email invoice", () => Email(inv, false)));
 
@@ -971,6 +972,15 @@ public class InvoicesPage : PageBase
         AutoSendHost.Engine.Capture(inv);
         State.Notify();
         State.Toast(Loc.F("{0} marked as sent", inv.Number));
+    }
+
+    /// <summary>Best-effort Peppol-style UBL XML (not validated against the official schematron): see README.</summary>
+    static void ExportUbl(Invoice inv)
+    {
+        var dlg = new SaveFileDialog { Title = "Export e-invoice (UBL XML)", Filter = "UBL XML (*.xml)|*.xml", DefaultExt = "xml", FileName = InvoiceService.SafeName($"{inv.Number} {inv.ClientName}") + ".xml" };
+        if (dlg.ShowDialog() != true) return;
+        try { Ubl.Save(inv, dlg.FileName); State.Toast("E-invoice XML saved"); }
+        catch (Exception ex) { State.Toast(Loc.T("Export failed: ") + ex.Message, true); }
     }
 
     static void ReExport(Invoice inv)
