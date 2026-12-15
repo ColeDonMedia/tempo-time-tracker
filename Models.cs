@@ -119,6 +119,7 @@ public class AppSettings
     public List<CalendarFeed> CalendarFeeds { get; set; } = new();
     public bool SquareSandbox { get; set; }                  // the Square token is for Square's test account
     public bool AllowAiChanges { get; set; }                 // AI assistants (MCP) may add and change data; off until the user ticks it
+    public bool AutoLateFees { get; set; }                   // apply the late fee by itself once an invoice is past its grace period. Off until turned on
     public bool PaymentReminders { get; set; }               // automatic payment reminders (a nudge in Tempo; the email is composed on click). Off until turned on
     public int ReminderDaysBefore { get; set; } = 3;         // nudge this many days before the due date (0 = none)
     public bool ReminderOnDueDate { get; set; } = true;      // nudge on the due date
@@ -206,6 +207,8 @@ public class Invoice
     public string ClientId { get; set; } = "";
     public List<Payment> Payments { get; set; } = new();
     public decimal LateFeeAmount { get; set; }
+    public decimal? LateFeeAutoAmount { get; set; }          // the fee Tempo added, so Undo only removes it if it is still that amount
+    public DateTime? LateFeeAutoUtc { get; set; }            // set when Tempo added the fee by itself, so Undo is never followed by a second automatic fee
     /// <summary>Deposit requested up front: a fixed amount or a percent of the total (null = none). Display only; see <see cref="Deposits"/>.</summary>
     public decimal? DepositFixed { get; set; }
     public decimal? DepositPercent { get; set; }

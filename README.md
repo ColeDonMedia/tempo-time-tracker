@@ -52,6 +52,7 @@
 - **Weekly timesheet**: type hours straight into a project × day grid.
 - **Import** calendar files (`.ics` from Outlook, Google or Apple, repeating events included) or your history from **Toggl, Harvest or Clockify** CSV exports. Re-importing never creates duplicates.
 - **Deposits:** ask for a deposit (an amount like `500` or a percent like `25%`) when you create an invoice. The PDF shows "Deposit due now" and "Balance after deposit"; payments and status work as before.
+- **Automatic late fees** (off by default; Settings, Billing defaults): once an unpaid invoice is past its grace period, Tempo adds your late fee once, tells you, and offers Undo. Never to quotes, paid or void invoices.
 - **Undo** for every delete, plus a *Recently deleted* list in Settings.
 
 ### Clients, projects and money

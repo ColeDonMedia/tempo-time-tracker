@@ -98,6 +98,11 @@ public class SettingsPage : PageBase
             s.DefaultPayLink = payL.Text.Trim(); State.Save();
         };
         bd.Children.Add(Pair(Ui.Field("DEFAULT TEMPLATE", tpl), Ui.Field("DEFAULT PAY LINK", payL)));
+        var autoFee = Ui.Check("Apply late fees automatically", s.AutoLateFees);
+        autoFee.Checked += (_, _) => { s.AutoLateFees = true; State.Save(); };
+        autoFee.Unchecked += (_, _) => { s.AutoLateFees = false; State.Save(); };
+        bd.Children.Add(autoFee);
+        bd.Children.Add(Ui.Text("Adds the late fee above once to each unpaid invoice after its grace period. Undo is offered each time.", 12, "MutedBrush").WithMargin(0, 2, 0, 6));
         BuildVenmo(bd, s);
         BuildReminders(bd, s);
         AutoSendUi.Build(bd, s);

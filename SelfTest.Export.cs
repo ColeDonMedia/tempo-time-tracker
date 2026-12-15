@@ -11,6 +11,7 @@ public static partial class SelfTest
         {
             CsvExportTests();
             DepositTests();
+            LateFeeTests();
         }
         finally { State.Data = keep; Loc.Set(keepLang); }
     }
@@ -190,5 +191,68 @@ public static partial class SelfTest
             finally { try { System.IO.File.Delete(pdf); } catch { } }
         }
         finally { State.Data = keep; }
+    }
+
+    static void LateFeeTests()
+    {
+        var now = new DateTime(2026, 5, 1, 12, 0, 0, DateTimeKind.Utc);          // CsvInv is due 2026-04-04: 27 days overdue
+        AppSettings On(decimal pct = 5m, int grace = 7) => new AppSettings { AutoLateFees = true, LateFeePercent = pct, LateFeeGraceDays = grace };
+        Invoice Late(decimal rate = 1000m) => CsvInv("L-1", "Acme", rate, 1m);
+        var a = Late();
+        var done = LateFees.ApplyDue(new[] { a }, On(), now);
+        Check("late fee: an overdue unpaid invoice gets the fee once, 5% of the balance", done.Count == 1 && a.LateFeeAmount == 50m && a.Balance == 1050m, a.LateFeeAmount.ToString());
+        Check("late fee: it is marked as added automatically", a.LateFeeAutoUtc == now);
+        Check("late fee: a second run adds nothing (never twice)", LateFees.ApplyDue(new[] { a }, On(), now.AddDays(30)).Count == 0 && a.LateFeeAmount == 50m);
+        Check("late fee: no compounding on later runs", LateFees.ApplyDue(new[] { a }, On(10m), now.AddDays(90)).Count == 0 && a.LateFeeAmount == 50m && a.GrandTotal == 1050m);
+
+        var off = Late();
+        Check("late fee: switched off by default", !new AppSettings().AutoLateFees && LateFees.ApplyDue(new[] { off }, new AppSettings { LateFeePercent = 5m }, now).Count == 0 && off.LateFeeAmount == 0m);
+
+        var g = Late();
+        var tbl = On(5m, 27);
+        Check("late fee: exactly at the end of the grace period is not yet late", LateFees.ApplyDue(new[] { g }, tbl, now).Count == 0 && g.LateFeeAmount == 0m);
+        Check("late fee: a moment after the grace period it applies", LateFees.ApplyDue(new[] { g }, tbl, now.AddSeconds(1)).Count == 1 && g.LateFeeAmount == 50m);
+        var inGrace = Late();
+        Check("late fee: inside the grace days nothing happens", LateFees.ApplyDue(new[] { inGrace }, On(5m, 40), now).Count == 0);
+        var notDue = Late();
+        Check("late fee: before the due date nothing happens", LateFees.ApplyDue(new[] { notDue }, On(5m, 0), new DateTime(2026, 4, 1, 0, 0, 0, DateTimeKind.Utc)).Count == 0);
+
+        var paid = Late(); paid.Status = "Paid"; paid.PaidUtc = now;
+        var voided = Late(); voided.Status = "Void";
+        var quote = Late(); quote.Kind = "Quote";
+        var zero = Late();
+        var draft = Late(); draft.Status = "Draft";
+        Check("late fee: paid invoices are skipped", LateFees.ApplyDue(new[] { paid }, On(), now).Count == 0 && paid.LateFeeAmount == 0m);
+        Check("late fee: void invoices are skipped", LateFees.ApplyDue(new[] { voided }, On(), now).Count == 0 && voided.LateFeeAmount == 0m);
+        Check("late fee: quotes never get one", LateFees.ApplyDue(new[] { quote }, On(), now).Count == 0 && quote.LateFeeAmount == 0m);
+        Check("late fee: a zero percent rule adds nothing", LateFees.ApplyDue(new[] { zero }, On(0m), now).Count == 0 && zero.LateFeeAmount == 0m);
+
+        var fully = Late(); fully.Payments.Add(new Payment { Amount = 1000m });
+        Check("late fee: an invoice with nothing left to pay is skipped", LateFees.ApplyDue(new[] { fully }, On(), now).Count == 0);
+        var part = Late(); part.Payments.Add(new Payment { Amount = 600m });
+        LateFees.ApplyDue(new[] { part }, On(), now);
+        Check("late fee: a part-paid invoice is charged on what is still owed (5% of 400 = 20)", part.LateFeeAmount == 20m && part.Balance == 420m, part.LateFeeAmount.ToString());
+        var manual = Late(); manual.LateFeeAmount = 10m;
+        Check("late fee: an invoice that already has a fee is left alone", LateFees.ApplyDue(new[] { manual }, On(), now).Count == 0 && manual.LateFeeAmount == 10m);
+
+        var jp = CsvInv("L-JP", "Acme", 1005m, 1m, "JPY");
+        LateFees.ApplyDue(new[] { jp }, On(5m), now);
+        Check("late fee: JPY fees are whole yen (50.25 -> 50)", jp.LateFeeAmount == 50m, jp.LateFeeAmount.ToString());
+        var tiny = Late(0.04m);
+        Check("late fee: a fee that rounds to nothing is not added", LateFees.ApplyDue(new[] { tiny }, On(5m), now).Count == 0 && tiny.LateFeeAmount == 0m && tiny.LateFeeAutoUtc == null);
+
+        var u = Late();
+        var applied = LateFees.ApplyDue(new[] { u }, On(), now);
+        LateFees.Undo(applied);
+        Check("late fee undo: the fee is taken off again", u.LateFeeAmount == 0m && u.Balance == 1000m);
+        Check("late fee undo: it is not added again on the next run", LateFees.ApplyDue(new[] { u }, On(), now.AddDays(1)).Count == 0 && u.LateFeeAmount == 0m);
+        Check("late fee undo: the manual button still works afterwards", LateFees.Due(u, On(), now.AddDays(1), automatic: false));
+        Check("late fee: the automatic and manual rules agree on a fresh overdue invoice", LateFees.Due(Late(), On(), now, automatic: true) && LateFees.Due(Late(), On(), now, automatic: false));
+        var changed = Late(); LateFees.ApplyDue(new[] { changed }, On(), now);
+        var kept = changed; kept.LateFeeAmount = 75m;      // the person edited the fee after it was added
+        LateFees.Undo(new[] { kept });
+        Check("late fee undo: a fee the person changed since is left alone", kept.LateFeeAmount == 75m);
+        var old = System.Text.Json.JsonSerializer.Deserialize<AppSettings>("{}")!;
+        Check("late fee: an older settings file loads with the option off", !old.AutoLateFees);
     }
 }

@@ -251,7 +251,23 @@ public partial class MainWindow : Window
         }
     }
 
-    DateTime lastPaymentReminders = DateTime.MinValue, lastAutoSend = DateTime.MinValue;
+    DateTime lastPaymentReminders = DateTime.MinValue, lastAutoSend = DateTime.MinValue, lastLateFees = DateTime.MinValue;
+
+    /// <summary>"Apply late fees automatically" (off by default): adds the fee to invoices past their grace period, once each, and says so with an Undo.</summary>
+    void CheckLateFees()
+    {
+        lastLateFees = DateTime.UtcNow;
+        var s = State.Data.Settings;
+        if (!s.AutoLateFees) return;
+        var done = LateFees.ApplyDue(State.Data.Invoices, s, DateTime.UtcNow);
+        if (done.Count == 0) return;
+        State.Notify();
+        var text = done.Count == 1
+            ? Loc.F("Late fee of {0} added to {1}", Fmt.Money(done[0].LateFeeAmount, done[0].Currency), done[0].Number)
+            : Loc.F("Late fees added to {0} invoices", done.Count);
+        ShowToastAction(text, Loc.T("Undo"), () => { LateFees.Undo(done); State.Notify(); State.Toast("Late fee removed"); });
+        if (currentKey is "Overview" or "Invoices") current?.Build();
+    }
 
     /// <summary>
     /// Automatic payment reminders: a toast (window open) or a tray notification (hidden) per due invoice, and one summary when several are due.
@@ -432,6 +448,7 @@ public partial class MainWindow : Window
         if ((DateTime.UtcNow - lastBackupCheck).TotalHours >= 6) { lastBackupCheck = DateTime.UtcNow; BackupService.RunIfDue(); }
         if (DateTime.UtcNow.Second % 15 == 0) CheckReminders();
         if ((DateTime.UtcNow - lastPaymentReminders).TotalMinutes >= 5 && PaymentRemindersReady()) CheckPaymentReminders();   // first check waits for the first sync and Stripe/Square check
+        if ((DateTime.UtcNow - lastLateFees).TotalMinutes >= 5 && PaymentRemindersReady()) CheckLateFees();
         if ((DateTime.UtcNow - lastAutoSend).TotalSeconds >= 60 && State.Data.Settings.AutoSendReminders && PaymentRemindersReady()) { lastAutoSend = DateTime.UtcNow; _ = AutoSendHost.TickAsync(); }   // only this computer, only when switched on (the engine re-checks)
         if (FocusMode.Tick() is string focusMsg) Notify(focusMsg);
         if (!string.IsNullOrEmpty(State.Data.Settings.SyncFolder) && (DateTime.UtcNow - lastSync).TotalMinutes >= 2) { lastSync = DateTime.UtcNow; var syncRun = SyncService.Run(); syncDone = true; if (syncRun is { BlockedRemovals: > 0 } blockedRun && !massDeleteWarned) { massDeleteWarned = true; Notify(Loc.F("Another device deleted {0} items. Open Settings → Sync to review before anything is removed here.", blockedRun.BlockedRemovals)); } }

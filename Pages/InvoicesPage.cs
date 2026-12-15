@@ -627,12 +627,7 @@ public class InvoicesPage : PageBase
         catch (Exception ex) { State.Toast(Loc.T("Export failed: ") + ex.Message, true); }
     }
 
-    static bool LateFeeDue(Invoice inv)
-    {
-        var s = State.Data.Settings;
-        return inv.Kind == "Invoice" && inv.Status == "Issued" && s.LateFeePercent > 0 && inv.LateFeeAmount == 0 && inv.Balance > 0
-               && DateTime.UtcNow > inv.DueUtc.AddDays(s.LateFeeGraceDays);
-    }
+    static bool LateFeeDue(Invoice inv) => LateFees.Due(inv, State.Data.Settings, DateTime.UtcNow, automatic: false);
 
     static Border StatusPill(Invoice inv)
     {
@@ -825,8 +820,7 @@ public class InvoicesPage : PageBase
 
     static void ApplyLateFee(Invoice inv)
     {
-        var pct = State.Data.Settings.LateFeePercent;
-        inv.LateFeeAmount = Math.Round(inv.Balance * pct / 100m, 2);
+        inv.LateFeeAmount = LateFees.Amount(inv, State.Data.Settings);
         State.Notify();
         State.Toast(Loc.F("Late fee of {0} added to {1}", Fmt.Money(inv.LateFeeAmount, inv.Currency), inv.Number));
     }
