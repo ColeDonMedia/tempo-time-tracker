@@ -416,6 +416,8 @@ public static class Fmt
         ["MXN"] = ("MX$", 2), ["BRL"] = ("R$", 2), ["SGD"] = ("S$", 2), ["ZAR"] = ("R ", 2),
     };
     public static IEnumerable<string> Currencies => Cur.Keys;
+    /// <summary>Decimal places the currency uses (0 for JPY, 2 for everything Tempo knows or doesn't).</summary>
+    public static int Decimals(string? code) => code != null && Cur.TryGetValue(code, out var c) ? c.Dec : 2;
     public static bool UsLetter(string code) => code is "USD" or "CAD" or "MXN";
 
     public static string Money(decimal v, string? code = null)

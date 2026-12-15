@@ -596,9 +596,31 @@ public class InvoicesPage : PageBase
             var outstanding = Receivables.OutstandingText(Receivables.Totals(all, DateTime.UtcNow, State.Tz));
             if (outstanding.Length > 0) sp.Children.Add(Ui.Text(Loc.F("Outstanding: {0}", outstanding), 13, "WarnBrush", FontWeights.SemiBold).WithMargin(0, 0, 0, 8));
         }
+        var exp = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
+        exp.Children.Add(Ui.Btn("Export CSV", () => ExportCsv(all, false), "GhostButton", Icons.Download, "Save these invoices as a spreadsheet file for your accountant").WithMargin(0, 0, 6, 0));
+        exp.Children.Add(Ui.Btn("Export line items", () => ExportCsv(all, true), "GhostButton", Icons.Download, "Save every line of these invoices as a spreadsheet file"));
+        sp.Children.Add(exp);
         Grid.SetIsSharedSizeScope(sp, true);
         foreach (var inv in all) sp.Children.Add(HistoryRow(inv));
         return sp;
+    }
+
+    /// <summary>Saves the listed invoices (or their lines) as CSV: UTF-8 with a BOM so Excel reads accents, text built by <see cref="InvoiceCsv"/>.</summary>
+    void ExportCsv(List<Invoice> list, bool lines)
+    {
+        if (list.Count == 0) { State.Toast("There is nothing to export yet.", true); return; }
+        var dlg = new SaveFileDialog
+        {
+            Title = lines ? "Export line items" : "Export CSV", Filter = "CSV file (*.csv)|*.csv", DefaultExt = "csv",
+            FileName = $"tempo-{(lines ? "line-items" : IsQuote ? "quotes" : "invoices")}-{DateTime.Now:yyyy-MM-dd}.csv"
+        };
+        if (dlg.ShowDialog() != true) return;
+        try
+        {
+            File.WriteAllText(dlg.FileName, lines ? InvoiceCsv.LineItems(list) : InvoiceCsv.Invoices(list), new System.Text.UTF8Encoding(true));
+            State.Toast(Loc.F("Exported {0} rows", lines ? list.Sum(i => i.Lines.Count) : list.Count));
+        }
+        catch (Exception ex) { State.Toast(Loc.T("Export failed: ") + ex.Message, true); }
     }
 
     static bool LateFeeDue(Invoice inv)
