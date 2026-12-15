@@ -253,6 +253,30 @@ public partial class MainWindow : Window
 
     DateTime lastPaymentReminders = DateTime.MinValue, lastAutoSend = DateTime.MinValue, lastLateFees = DateTime.MinValue;
 
+    DateTime lastAppRules = DateTime.MinValue;
+    readonly Dictionary<string, DateTime> appRuleSnooze = new();
+
+    /// <summary>App rules (Settings, opt-in activity tracking): when a rule's app has been in front long enough and no timer exists, offer to start the timer. Never starts it by itself.</summary>
+    void CheckAppRules()
+    {
+        lastAppRules = DateTime.UtcNow;
+        var s = State.Data.Settings;
+        if (!s.TrackActivity || s.AppRules.Count == 0 || State.HasTimer) return;
+        var now = DateTime.UtcNow;
+        var look = TimeSpan.FromMinutes(s.AppRules.Max(r => Math.Max(1, r.Minutes)) + 5);
+        var samples = ActivityStore.Load(ActivityRecorder.Dir, now - look, now + TimeSpan.FromMinutes(1));
+        var hit = AppRules.Evaluate(samples, s.AppRules, s.TrackActivity, State.HasTimer, now, ActivityRecorder.Every, appRuleSnooze,
+            id => State.Data.Projects.Any(p => p.Id == id && !p.Archived));
+        if (hit == null) return;
+        AppRules.Snooze(appRuleSnooze, hit, now);
+        var proj = State.Data.Projects.First(p => p.Id == hit.ProjectId);
+        string id = proj.Id;
+        var text = Loc.F("You've had {0} open for {1} minutes. Start the timer on {2}?", hit.App, hit.Minutes, proj.Name);
+        Action start = () => { if (!State.HasTimer && State.Data.Projects.Any(p => p.Id == id)) State.StartTimer(id, ""); };
+        if (IsActive) ShowToastAction(text, Loc.T("Start timer"), start);
+        else tray?.Balloon("Tempo", text, start);
+    }
+
     /// <summary>"Apply late fees automatically" (off by default): adds the fee to invoices past their grace period, once each, and says so with an Undo.</summary>
     void CheckLateFees()
     {
@@ -456,6 +480,7 @@ public partial class MainWindow : Window
         if ((DateTime.UtcNow - lastSquare).TotalMinutes >= 15 && SecretStore.Has(State.Dir, IntegrationClient.Square)) { lastSquare = DateTime.UtcNow; CheckSquare(); }
         if (State.Data.Settings.CalendarFeeds.Count > 0 && (DateTime.UtcNow - lastCalendar).TotalMinutes >= 30) { lastCalendar = DateTime.UtcNow; RefreshCalendars(); }
         ActivityRecorder.Tick();
+        if ((DateTime.UtcNow - lastAppRules).TotalSeconds >= 60) CheckAppRules();
         if (State.Running && State.ElapsedMs > 8 * 3600_000L && !longWarned)
         {
             longWarned = true;

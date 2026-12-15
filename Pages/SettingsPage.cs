@@ -232,6 +232,7 @@ public class SettingsPage : PageBase
         fa.Children.Add(track.WithMargin(0, 0, 0, 6));
         fa.Children.Add(titles.WithMargin(26, 0, 0, 8));
         fa.Children.Add(Ui.Text(Loc.F("Every 30 seconds Tempo notes the app in front. It never records keystrokes or screenshots, the notes stay on this PC, and they're deleted after {0} days. Turning this off deletes them straight away.", s.ActivityKeepDays), 12, "FaintBrush", wrap: true));
+        BuildAppRules(fa, s);
         root.Children.Add(Block(fa));
 
         // ---------- Sync & team ----------
@@ -488,6 +489,45 @@ public class SettingsPage : PageBase
     }
 
     /// <summary>Automatic payment reminders: Tempo shows a notification and prepares the email; you press send. Nothing is sent on its own.</summary>
+    /// <summary>Passive-tracking rules: "this app for N minutes, no timer running: offer to start the timer on project P". Only offers; works only with activity tracking on.</summary>
+    void BuildAppRules(StackPanel fa, AppSettings s)
+    {
+        fa.Children.Add(Ui.Text("App rules", 14, "TextBrush", FontWeights.SemiBold).WithMargin(0, 14, 0, 4));
+        fa.Children.Add(Ui.Text(AppRules.NeedsTrackingNote, 12, "FaintBrush", wrap: true).WithMargin(0, 0, 0, 8));
+        foreach (var r in s.AppRules.ToList())
+        {
+            var proj = State.Data.Projects.FirstOrDefault(p => p.Id == r.ProjectId);
+            var what = r.TitleContains.Trim().Length > 0 ? $"{r.App} ({r.TitleContains})" : r.App;
+            var row = new Grid { Margin = new Thickness(0, 0, 0, 4) };
+            row.ColumnDefinitions.Add(new ColumnDefinition());
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var line = Ui.Text(Loc.F("{0} for {1} min: offer {2}", what, r.Minutes, proj?.Name ?? Loc.T("(project removed)")), 13, "TextBrush", wrap: true);
+            row.Children.Add(line);
+            var rm = Ui.IconBtn(Icons.Trash, "Remove rule", () =>
+            {
+                int at = s.AppRules.IndexOf(r);
+                s.AppRules.Remove(r); State.Save(); Build();
+                State.ToastAction("Rule removed", "Undo", () => { if (!s.AppRules.Contains(r)) s.AppRules.Insert(Math.Min(at, s.AppRules.Count), r); State.Save(); Build(); });
+            }, danger: true);
+            Grid.SetColumn(rm, 1); row.Children.Add(rm);
+            fa.Children.Add(row);
+        }
+        var app = Ui.Input("", "e.g. figma");
+        var title = Ui.Input("", "optional");
+        var mins = Ui.Input("10", "10");
+        var projects = State.Data.Projects.Where(p => !p.Archived).OrderBy(p => p.Name).ToList();
+        var proj2 = Ui.Combo(projects, projects.FirstOrDefault(), "Name");
+        fa.Children.Add(Pair(Ui.Field("APP (PROCESS NAME)", app), Ui.Field("TITLE CONTAINS", title)));
+        fa.Children.Add(Pair(Ui.Field("MINUTES IN FRONT", mins), Ui.Field("OFFER THIS PROJECT", proj2)));
+        fa.Children.Add(Ui.Btn("Add rule", () =>
+        {
+            if (app.Text.Trim().Length == 0 || proj2.SelectedItem is not Project p) { State.Toast("Enter an app name and pick a project.", true); return; }
+            if (!int.TryParse(mins.Text.Trim(), out var n) || n is < 1 or > 480) { State.Toast("Minutes should be between 1 and 480.", true); return; }
+            s.AppRules.Add(new AppRule { App = app.Text.Trim(), TitleContains = title.Text.Trim(), Minutes = n, ProjectId = p.Id });
+            State.Save(); Build();
+        }, "GlassButton", Icons.Plus).WithMargin(0, 4, 0, 0).HorizontalLeft());
+    }
+
     static void BuildReminders(StackPanel bd, AppSettings s)
     {
         bd.Children.Add(Ui.Text("Payment reminders", 14, "TextBrush", FontWeights.SemiBold).WithMargin(0, 6, 0, 4));

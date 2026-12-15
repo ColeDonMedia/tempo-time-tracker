@@ -27,6 +27,9 @@ public static class State
     public static void ToastUndo(string message, TrashItem item) =>
         ToastActionRequested?.Invoke(Loc.T(message), Loc.T("Undo"), () => { if (TrashBin.Restore(item)) Toast("Restored"); });
 
+    /// <summary>Toast with a button that runs <paramref name="action"/> (for an Undo that is not a trash restore).</summary>
+    public static void ToastAction(string message, string label, Action action) => ToastActionRequested?.Invoke(Loc.T(message), Loc.T(label), action);
+
     public static Client? ClientOf(Project? p) => p == null ? null : Data.Clients.FirstOrDefault(c => c.Id == p.ClientId);
     public static string ClientName(Project? p) => ClientOf(p)?.Name ?? p?.Client ?? "";
 

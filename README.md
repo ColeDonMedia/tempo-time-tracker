@@ -54,6 +54,7 @@
 - **Deposits:** ask for a deposit (an amount like `500` or a percent like `25%`) when you create an invoice. The PDF shows "Deposit due now" and "Balance after deposit"; payments and status work as before.
 - **Automatic late fees** (off by default; Settings, Billing defaults): once an unpaid invoice is past its grace period, Tempo adds your late fee once, tells you, and offers Undo. Never to quotes, paid or void invoices.
 - **E-invoice export (UBL 2.1 XML)** from the invoice list. This is a best-effort, Peppol BIS 3.0 style file: it is **not validated** against the official Peppol / EN16931 schematron, and Tempo has no country codes or bank accounts to fill every mandatory field. **Factur-X / ZUGFeRD** (XML embedded in a PDF/A-3) is **not implemented**. Check the file with your own validator before sending it through a Peppol access point.
+- **App rules** (Settings, Focus & activity): "when Figma has been in front for 10 minutes and no timer is running, offer to start the timer on project P". Tempo only offers; it never starts a timer itself. Works only while the opt-in *Track which app I'm using* setting is on.
 - **Undo** for every delete, plus a *Recently deleted* list in Settings.
 
 ### Clients, projects and money

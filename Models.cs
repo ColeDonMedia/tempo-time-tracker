@@ -119,6 +119,7 @@ public class AppSettings
     public List<CalendarFeed> CalendarFeeds { get; set; } = new();
     public bool SquareSandbox { get; set; }                  // the Square token is for Square's test account
     public bool AllowAiChanges { get; set; }                 // AI assistants (MCP) may add and change data; off until the user ticks it
+    public List<AppRule> AppRules { get; set; } = new();     // passive tracking: offer to start the timer when an app has been in front a while (needs TrackActivity)
     public bool AutoLateFees { get; set; }                   // apply the late fee by itself once an invoice is past its grace period. Off until turned on
     public bool PaymentReminders { get; set; }               // automatic payment reminders (a nudge in Tempo; the email is composed on click). Off until turned on
     public int ReminderDaysBefore { get; set; } = 3;         // nudge this many days before the due date (0 = none)
