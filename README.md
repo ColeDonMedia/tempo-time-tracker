@@ -14,7 +14,7 @@
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-1E6BF0"></a>
   <img alt="Platform: Windows 11" src="https://img.shields.io/badge/platform-Windows%2011-0752F1">
   <a href="../../releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ColeDonMedia/tempo-time-tracker?color=19C59A&label=release"></a>
-  <img alt="Languages: 9" src="https://img.shields.io/badge/languages-9-4ED2FB">
+  <img alt="Languages: 13" src="https://img.shields.io/badge/languages-13-4ED2FB">
 </p>
 
 <p align="center">
@@ -29,7 +29,7 @@
 ![Tempo overview, dark theme](docs/screenshots/dark-overview.png)
 
 > **Status: stable.** Download the installer or portable exe from [Releases](../../releases/latest).
-> Every build runs hundreds of logic and UI checks in all 9 languages before it ships.
+> Every build runs hundreds of logic and UI checks in all 13 languages before it ships.
 
 ## Features
 
@@ -105,7 +105,7 @@ Connect your own accounts in *Settings → Integrations*. Keys are encrypted wit
 - **Automatic daily backups** to any folder you choose.
 
 ### Built for everyone
-- **9 languages**: English, Español, Français, Deutsch, Português (Brasil), Italiano, 日本語, 简体中文 and 한국어. Tempo picks your Windows language on first run, and invoices are issued in the language you choose.
+- **13 languages**: English, Español, Français, Deutsch, Português (Brasil), Italiano, 日本語, 简体中文, 한국어, Nederlands, Polski, Русский and Türkçe. The last four are machine-generated and have not been reviewed by native speakers. Tempo picks your Windows language on first run, and invoices are issued in the language you choose.
 - **Accessibility**: works with screen readers, visible keyboard focus everywhere, and respects high contrast, "transparency effects off" and "animation effects off".
 - **Glass interface**: Mica backdrop, translucent cards, light and dark themes.
 
@@ -229,7 +229,7 @@ dotnet run
 **Checks** (the same ones CI runs):
 
 ```powershell
-powershell -File scripts/test.ps1          # build + self-test (SelfTest.cs) + UI test (every page and tab in all 9 languages)
+powershell -File scripts/test.ps1          # build + self-test (SelfTest.cs) + UI test (every page and tab in all 13 languages)
 powershell -File scripts/test.ps1 -Full    # + Release build with warnings as errors + single-file publish
 ```
 
@@ -254,7 +254,7 @@ $env:TEMPO_DATA_DIR = "$env:TEMP\tempo-demo"
 Assets/                  app icon (tempo.ico) and brand/logo.png
 Pages/                   one file per page (Overview, Entries, Invoices, Settings...)
 Themes/                  dark and light colour dictionaries, shared styles
-Strings.*.cs             translation tables (9 languages per row)
+Strings.*.cs             translation tables (9 languages per row; Strings.Nl/Pl/Ru/Tr.cs are one-language side tables)
 Pdf.cs, Qr.cs            in-house PDF writer (with font subsetting) and QR encoder
 Square.cs, Integrations.cs, IntegrationClient.cs   bring-your-own-key integrations
 Sync.cs                  folder sync between PCs and teammates

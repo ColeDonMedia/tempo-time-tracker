@@ -18,7 +18,7 @@ public static partial class SelfTest
         {
             var rows = Loc.ExtraRowsFor(lang.Code);
             var bad = new List<string>(); var dupes = new List<string>(); var ph = new List<string>(); var unknown = new List<string>(); var same = new List<string>();
-            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var seen = new HashSet<string>(StringComparer.Ordinal); var script = new List<string>();
             foreach (var row in rows)
             {
                 var p = row.Split('|');
@@ -26,14 +26,17 @@ public static partial class SelfTest
                 if (!seen.Add(p[0])) dupes.Add(p[0]);
                 if (!english.Contains(p[0])) unknown.Add(p[0]);
                 if (PhKey(p[0]) != PhKey(p[1])) ph.Add(p[0]);
+                bool cyr = Regex.IsMatch(p[1], @"[\u0400-\u04FF]"), cjk = Regex.IsMatch(p[1], @"[\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]");
+                if (cjk || (lang.Code == "ru") != cyr && cyr) script.Add(p[0]);                                    // CJK anywhere, or Cyrillic outside ru
+                if (lang.Code == "ru" && Regex.IsMatch(p[0], @"[A-Za-z]{4,} [A-Za-z]{4,} [A-Za-z]{4,}") && !cyr) script.Add(p[0]);   // a Russian sentence left in English
             }
             Check($"{lang.Code}: every row is \"English|translation\"", bad.Count == 0, string.Join("; ", bad.Take(3)));
             Check($"{lang.Code}: no duplicate keys", dupes.Count == 0, string.Join("; ", dupes.Take(3)));
             Check($"{lang.Code}: every key is an existing English UI string", unknown.Count == 0, $"{unknown.Count}: " + string.Join("; ", unknown.Take(3)));
+            Check($"{lang.Code}: uses its own script", script.Count == 0, $"{script.Count}: " + string.Join("; ", script.Take(3)));
             Check($"{lang.Code}: placeholders match English", ph.Count == 0, $"{ph.Count}: " + string.Join("; ", ph.Take(3)));
             double cov = Loc.Coverage(lang.Code);
-            Console.WriteLine($"      {lang.Code} coverage: {cov:P1} ({Loc.ExtraTable(lang.Code).Count} of {english.Count} keys)");
-            Check($"{lang.Code}: offered in the picker exactly when coverage is at least 95%", Loc.Available().Any(a => a.Code == lang.Code) == (cov >= Loc.MinCoverage), $"{cov:P1}");
+            Check($"{lang.Code}: coverage {cov:P1} ({Loc.ExtraTable(lang.Code).Count} of {english.Count} keys), offered in the picker exactly when at least 95%", Loc.Available().Any(a => a.Code == lang.Code) == (cov >= Loc.MinCoverage), $"{cov:P1}");
         }
     }
 }

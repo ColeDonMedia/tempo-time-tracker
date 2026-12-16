@@ -44,6 +44,7 @@ $lines = Get-Content $result
 $failed = $lines | Where-Object { $_ -like 'FAIL*' }
 $passed = ($lines | Where-Object { $_ -like 'PASS*' }).Count
 $failed | ForEach-Object { Write-Host $_ }
+$lines | Where-Object { $_ -like '*coverage*' } | ForEach-Object { Write-Host $_ }
 Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue
 if ($failed) { Write-Host "RED: $($failed.Count) failed, $passed passed"; exit 1 }
 Write-Host "GREEN: $passed self-test checks passed"
