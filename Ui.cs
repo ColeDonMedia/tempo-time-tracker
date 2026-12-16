@@ -48,6 +48,7 @@ public static class Icons
     public const string ChevronLeft = "M15,5 L8,12 L15,19";
     public const string ChevronRight = "M9,5 L16,12 L9,19";
     public const string Qr = "M4,4 H10 V10 H4 Z M14,4 H20 V10 H14 Z M4,14 H10 V20 H4 Z M14,14 H16 V16 M20,14 V16 M14,18 H16 V20 M18,18 H20 V20 H18 Z";
+    public const string Code = "M8,7 L3,12 L8,17 M16,7 L21,12 L16,17 M14,5 L10,19";
     public const string Archive = "M3,5 H21 V9 H3 Z M5,9 V19 H19 V9 M10,13 H14";
 }
 

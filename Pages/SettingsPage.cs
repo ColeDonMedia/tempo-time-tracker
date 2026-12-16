@@ -102,7 +102,13 @@ public class SettingsPage : PageBase
         autoFee.Checked += (_, _) => { s.AutoLateFees = true; State.Save(); };
         autoFee.Unchecked += (_, _) => { s.AutoLateFees = false; State.Save(); };
         bd.Children.Add(autoFee);
-        bd.Children.Add(Ui.Text("Adds the late fee above once to each unpaid invoice after its grace period. Undo is offered each time.", 12, "MutedBrush").WithMargin(0, 2, 0, 6));
+        bd.Children.Add(Ui.Text("Adds the late fee set below once to each unpaid invoice after its grace period. Undo is offered each time.", 12, "MutedBrush", wrap: true).WithMargin(26, 2, 0, 2));
+        var autoFeeHint = Ui.Text("Set a late fee % below to turn this on.", 12, "FaintBrush", wrap: true).WithMargin(26, 0, 0, 6);
+        bd.Children.Add(autoFeeHint);
+        // the checkbox does nothing while the late fee is 0, so it stays off-limits until a percent is set (follows the field live)
+        void SyncAutoFee() { bool has = Ui.TryDec(lateP.Text, out var pct) && pct > 0; autoFee.IsEnabled = has; autoFeeHint.Visibility = has ? Visibility.Collapsed : Visibility.Visible; }
+        lateP.TextChanged += (_, _) => SyncAutoFee();
+        SyncAutoFee();
         BuildVenmo(bd, s);
         BuildReminders(bd, s);
         AutoSendUi.Build(bd, s);
@@ -219,9 +225,11 @@ public class SettingsPage : PageBase
         var track = Ui.Check("Track which app I'm using, to suggest entries I forgot", s.TrackActivity);
         var titles = Ui.Check("Include window titles (e.g. document names)", s.ActivityTitles);
         titles.IsEnabled = s.TrackActivity;
+        Panel? rulesForm = null;
         track.Click += (_, _) =>
         {
             s.TrackActivity = track.IsChecked == true; titles.IsEnabled = s.TrackActivity;
+            if (rulesForm != null) rulesForm.IsEnabled = s.TrackActivity;
             if (!s.TrackActivity) ActivityRecorder.Clear();   // turning it off also forgets what was recorded
             State.Save();
         };
@@ -232,7 +240,8 @@ public class SettingsPage : PageBase
         fa.Children.Add(track.WithMargin(0, 0, 0, 6));
         fa.Children.Add(titles.WithMargin(26, 0, 0, 8));
         fa.Children.Add(Ui.Text(Loc.F("Every 30 seconds Tempo notes the app in front. It never records keystrokes or screenshots, the notes stay on this PC, and they're deleted after {0} days. Turning this off deletes them straight away.", s.ActivityKeepDays), 12, "FaintBrush", wrap: true));
-        BuildAppRules(fa, s);
+        rulesForm = BuildAppRules(fa, s);
+        rulesForm.IsEnabled = s.TrackActivity;
         root.Children.Add(Block(fa));
 
         // ---------- Sync & team ----------
@@ -490,10 +499,11 @@ public class SettingsPage : PageBase
 
     /// <summary>Automatic payment reminders: Tempo shows a notification and prepares the email; you press send. Nothing is sent on its own.</summary>
     /// <summary>Passive-tracking rules: "this app for N minutes, no timer running: offer to start the timer on project P". Only offers; works only with activity tracking on.</summary>
-    void BuildAppRules(StackPanel fa, AppSettings s)
+    StackPanel BuildAppRules(StackPanel fa, AppSettings s)
     {
         fa.Children.Add(Ui.Text("App rules", 14, "TextBrush", FontWeights.SemiBold).WithMargin(0, 14, 0, 4));
-        fa.Children.Add(Ui.Text(AppRules.NeedsTrackingNote, 12, "FaintBrush", wrap: true).WithMargin(0, 0, 0, 8));
+        fa.Children.Add(Ui.Text(Loc.T(AppRules.NeedsTrackingNote), 12, "FaintBrush", wrap: true).WithMargin(0, 0, 0, 8));
+        if (s.AppRules.Count == 0) fa.Children.Add(Ui.Text("No rules yet.", 12, "FaintBrush").WithMargin(0, 0, 0, 8));
         foreach (var r in s.AppRules.ToList())
         {
             var proj = State.Data.Projects.FirstOrDefault(p => p.Id == r.ProjectId);
@@ -517,15 +527,18 @@ public class SettingsPage : PageBase
         var mins = Ui.Input("10", "10");
         var projects = State.Data.Projects.Where(p => !p.Archived).OrderBy(p => p.Name).ToList();
         var proj2 = Ui.Combo(projects, projects.FirstOrDefault(), "Name");
-        fa.Children.Add(Pair(Ui.Field("APP (PROCESS NAME)", app), Ui.Field("TITLE CONTAINS", title)));
-        fa.Children.Add(Pair(Ui.Field("MINUTES IN FRONT", mins), Ui.Field("OFFER THIS PROJECT", proj2)));
-        fa.Children.Add(Ui.Btn("Add rule", () =>
+        var form = new StackPanel();   // greyed out while activity tracking is off: the rules cannot fire without it
+        form.Children.Add(Pair(Ui.Field("APP (PROCESS NAME)", app), Ui.Field("TITLE CONTAINS", title)));
+        form.Children.Add(Pair(Ui.Field("MINUTES IN FRONT", mins), Ui.Field("OFFER THIS PROJECT", proj2)));
+        form.Children.Add(Ui.Btn("Add rule", () =>
         {
-            if (app.Text.Trim().Length == 0 || proj2.SelectedItem is not Project p) { State.Toast("Enter an app name and pick a project.", true); return; }
-            if (!int.TryParse(mins.Text.Trim(), out var n) || n is < 1 or > 480) { State.Toast("Minutes should be between 1 and 480.", true); return; }
+            if (app.Text.Trim().Length == 0 || proj2.SelectedItem is not Project p) { State.Toast("Enter an app name and pick a project.", true); (app.Text.Trim().Length == 0 ? app : (FrameworkElement)proj2).Focus(); return; }
+            if (!int.TryParse(mins.Text.Trim(), out var n) || n is < 1 or > 480) { State.Toast("Minutes should be between 1 and 480.", true); mins.Focus(); mins.SelectAll(); return; }
             s.AppRules.Add(new AppRule { App = app.Text.Trim(), TitleContains = title.Text.Trim(), Minutes = n, ProjectId = p.Id });
             State.Save(); Build();
         }, "GlassButton", Icons.Plus).WithMargin(0, 4, 0, 0).HorizontalLeft());
+        fa.Children.Add(form);
+        return form;
     }
 
     static void BuildReminders(StackPanel bd, AppSettings s)

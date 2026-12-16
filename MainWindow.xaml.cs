@@ -280,6 +280,7 @@ public partial class MainWindow : Window
     /// <summary>"Apply late fees automatically" (off by default): adds the fee to invoices past their grace period, once each, and says so with an Undo.</summary>
     void CheckLateFees()
     {
+        if (IsActive && ActionToastShowing) return;   // never replace a toast the person may be about to click: try again on the next tick
         lastLateFees = DateTime.UtcNow;
         var s = State.Data.Settings;
         if (!s.AutoLateFees) return;
@@ -289,7 +290,9 @@ public partial class MainWindow : Window
         var text = done.Count == 1
             ? Loc.F("Late fee of {0} added to {1}", Fmt.Money(done[0].LateFeeAmount, done[0].Currency), done[0].Number)
             : Loc.F("Late fees added to {0} invoices", done.Count);
-        ShowToastAction(text, Loc.T("Undo"), () => { LateFees.Undo(done); State.Notify(); State.Toast("Late fee removed"); });
+        Action undo = () => { LateFees.Undo(done); State.Notify(); State.Toast("Late fee removed"); };
+        if (IsActive) ShowToastAction(text, Loc.T("Undo"), undo);
+        else tray?.Balloon("Tempo", text, undo);   // hidden in the tray: say so, and clicking the notice undoes it
         if (currentKey is "Overview" or "Invoices") current?.Build();
     }
 
@@ -596,6 +599,7 @@ public partial class MainWindow : Window
     }
 
     Action? toastAction;
+    bool ActionToastShowing => toastAction != null && ToastBorder.Opacity > 0;
 
     void ToastAction_Click(object sender, RoutedEventArgs e)
     {

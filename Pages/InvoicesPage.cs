@@ -155,7 +155,7 @@ public class InvoicesPage : PageBase
         form.Children.Add(Pair(Ui.Field("SECOND TAX (OPTIONAL)", tax2Label), Ui.Field("RATE %", tax2Pct)));
         form.Children.Add(reverseCharge.WithMargin(0, 0, 0, 14));
         form.Children.Add(Pair(Ui.Field("DISCOUNT %", discount), IsQuote ? new StackPanel() : Ui.Field("TEMPLATE", template)));
-        if (!IsQuote) form.Children.Add(Ui.Field("DEPOSIT REQUESTED (OPTIONAL)", deposit));
+        if (!IsQuote) form.Children.Add(Pair(Ui.Field("DEPOSIT REQUESTED (OPTIONAL)", deposit), new StackPanel()));
         if (!IsQuote)
         {
             bool venmoOn = Venmo.IsValidUsername(s.VenmoUsername);
@@ -615,7 +615,7 @@ public class InvoicesPage : PageBase
         if (list.Count == 0) { State.Toast("There is nothing to export yet.", true); return; }
         var dlg = new SaveFileDialog
         {
-            Title = lines ? "Export line items" : "Export CSV", Filter = "CSV file (*.csv)|*.csv", DefaultExt = "csv",
+            Title = Loc.T(lines ? "Export line items" : "Export CSV"), Filter = Loc.T("CSV file") + " (*.csv)|*.csv", DefaultExt = "csv",
             FileName = $"tempo-{(lines ? "line-items" : IsQuote ? "quotes" : "invoices")}-{DateTime.Now:yyyy-MM-dd}.csv"
         };
         if (dlg.ShowDialog() != true) return;
@@ -698,7 +698,7 @@ public class InvoicesPage : PageBase
         if (SafeOpen.IsAllowed(inv.FilePath, null, ".pdf") && File.Exists(inv.FilePath))
             acts.Children.Add(Ui.IconBtn(Icons.Doc, "Open PDF", () => { if (!SafeOpen.Open(inv.FilePath, null, ".pdf")) State.Toast("That file couldn't be read.", true); }));
         acts.Children.Add(Ui.IconBtn(Icons.Download, "Re-export PDF", () => ReExport(inv)));
-        if (inv.Kind == "Invoice") acts.Children.Add(Ui.IconBtn(Icons.Doc, "Export e-invoice (UBL XML)", () => ExportUbl(inv)));
+        if (inv.Kind == "Invoice") acts.Children.Add(Ui.IconBtn(Icons.Code, "Export e-invoice (UBL XML)", () => ExportUbl(inv)));
         if (inv.Status != "Void")
             acts.Children.Add(Ui.IconBtn(Icons.Mail, inv.Kind == "Quote" ? "Email quote" : "Email invoice", () => Email(inv, false)));
 
@@ -977,7 +977,7 @@ public class InvoicesPage : PageBase
     /// <summary>Best-effort Peppol-style UBL XML (not validated against the official schematron): see README.</summary>
     static void ExportUbl(Invoice inv)
     {
-        var dlg = new SaveFileDialog { Title = "Export e-invoice (UBL XML)", Filter = "UBL XML (*.xml)|*.xml", DefaultExt = "xml", FileName = InvoiceService.SafeName($"{inv.Number} {inv.ClientName}") + ".xml" };
+        var dlg = new SaveFileDialog { Title = Loc.T("Export e-invoice (UBL XML)"), Filter = "UBL XML (*.xml)|*.xml", DefaultExt = "xml", FileName = InvoiceService.SafeName($"{inv.Number} {inv.ClientName}") + ".xml" };
         if (dlg.ShowDialog() != true) return;
         try { Ubl.Save(inv, dlg.FileName); State.Toast("E-invoice XML saved"); }
         catch (Exception ex) { State.Toast(Loc.T("Export failed: ") + ex.Message, true); }

@@ -63,5 +63,22 @@ public static partial class SelfTest
         Check("app rule: rules are kept in the settings file", rt.AppRules.Count == 1 && rt.AppRules[0].App == "figma" && rt.AppRules[0].Minutes == 15);
         Check("app rule: an older settings file has no rules", System.Text.Json.JsonSerializer.Deserialize<AppSettings>("{}")!.AppRules.Count == 0);
         Check("app rule: the setting text tells people it needs activity tracking", AppRules.NeedsTrackingNote.Contains("Track which app"));
+
+        // every string the last features show must have a real translation (not the English key) in Spanish and German
+        var keys = new[]
+        {
+            AppRules.NeedsTrackingNote, "App rules", "{0} for {1} min: offer {2}", "(project removed)", "Remove rule", "Rule removed", "e.g. figma",
+            "APP (PROCESS NAME)", "TITLE CONTAINS", "MINUTES IN FRONT", "OFFER THIS PROJECT", "Add rule", "No rules yet.",
+            "Enter an app name and pick a project.", "Minutes should be between 1 and 480.", "You've had {0} open for {1} minutes. Start the timer on {2}?",
+            "Apply late fees automatically", "Adds the late fee set below once to each unpaid invoice after its grace period. Undo is offered each time.",
+            "Set a late fee % below to turn this on.", "Late fees added to {0} invoices", "Late fee removed",
+            "Export line items", "CSV file", "Export e-invoice (UBL XML)", "E-invoice XML saved", "DEPOSIT REQUESTED (OPTIONAL)", "Deposit due now", "Balance after deposit"
+        };
+        foreach (var lang in new[] { "es", "de" })
+        {
+            var untranslated = keys.Where(k => Loc.For(lang, k) == k).ToList();
+            Check($"translations ({lang}): every string added for CSV, deposits, late fees, e-invoice and app rules is translated", untranslated.Count == 0, string.Join(" | ", untranslated));
+        }
+        Check("translations: the app-rules note is looked up by its exact constant text", Loc.For("de", AppRules.NeedsTrackingNote).Contains("Regeln"));
     }
 }
