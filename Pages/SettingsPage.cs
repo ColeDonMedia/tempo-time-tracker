@@ -595,7 +595,7 @@ public class SettingsPage : PageBase
 
     static void PickLogo(BillingProfile b, TextBlock label)
     {
-        var dlg = new OpenFileDialog { Title = "Choose a logo", Filter = "Images (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg" };
+        var dlg = new OpenFileDialog { Title = Loc.T("Choose a logo"), Filter = Loc.T("Images") + " (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg" };
         if (dlg.ShowDialog() != true) return;
         try
         {
@@ -610,7 +610,7 @@ public class SettingsPage : PageBase
     static void ExportBackup()
     {
         State.Save();
-        var dlg = new SaveFileDialog { Title = "Export backup", Filter = "Tempo backup (*.json)|*.json", FileName = $"tempo-backup-{DateTime.Now:yyyy-MM-dd}.json" };
+        var dlg = new SaveFileDialog { Title = Loc.T("Export backup"), Filter = Loc.T("Tempo backup") + " (*.json)|*.json", FileName = $"tempo-backup-{DateTime.Now:yyyy-MM-dd}.json" };
         if (dlg.ShowDialog() != true) return;
         try { File.Copy(State.DataPath, dlg.FileName, true); State.Toast("Backup saved"); }
         catch (Exception ex) { State.Toast(Loc.T("Backup failed: ") + ex.Message, true); }
@@ -618,7 +618,7 @@ public class SettingsPage : PageBase
 
     static void RestoreBackup()
     {
-        var dlg = new OpenFileDialog { Title = "Restore backup", Filter = "Tempo data (*.json)|*.json" };
+        var dlg = new OpenFileDialog { Title = Loc.T("Restore backup"), Filter = Loc.T("Tempo data") + " (*.json)|*.json" };
         if (dlg.ShowDialog() != true) return;
         Workspace? ws;
         try { ws = JsonSerializer.Deserialize<Workspace>(File.ReadAllText(dlg.FileName), new JsonSerializerOptions { PropertyNameCaseInsensitive = true }); }

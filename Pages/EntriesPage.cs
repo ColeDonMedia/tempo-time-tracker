@@ -318,7 +318,7 @@ public class EntriesPage : PageBase
     {
         var rows = Filtered().OrderBy(s => s.StartedAtUtc).ToList();
         if (rows.Count == 0) { State.Toast("There are no entries to export yet.", true); return; }
-        var dlg = new SaveFileDialog { Title = "Export time entries", Filter = "CSV file (*.csv)|*.csv", DefaultExt = "csv", FileName = $"tempo-time-entries-{DateTime.Now:yyyy-MM-dd}.csv" };
+        var dlg = new SaveFileDialog { Title = Loc.T("Export time entries"), Filter = Loc.T("CSV file") + " (*.csv)|*.csv", DefaultExt = "csv", FileName = $"tempo-time-entries-{DateTime.Now:yyyy-MM-dd}.csv" };
         if (dlg.ShowDialog() != true) return;
 
         var inv = CultureInfo.InvariantCulture;

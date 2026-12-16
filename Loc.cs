@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 
 namespace Tempo;
 
@@ -45,6 +45,45 @@ public static partial class Loc
         }
     }
 
+    internal static int TableCount => Table.Count;
+
+    /// <summary>Korean josa: turns 이(가), 을(를), 은(는), 와(과), (으)로 into the right form for the word in front of it.</summary>
+    internal static string ResolveParticles(string text, string? code = "ko")
+    {
+        if (code != "ko" || text.IndexOf('(') < 0) return text;
+        return ParticleRx.Replace(text, m =>
+        {
+            var (known, batchim, rieul) = FinalSound(text, m.Index);
+            if (!known) return m.Value;                       // can't tell how the word ends: keep the 이(가) form the reader knows
+            return m.Value switch
+            {
+                "이(가)" => batchim ? "이" : "가",
+                "을(를)" => batchim ? "을" : "를",
+                "은(는)" => batchim ? "은" : "는",
+                "와(과)" => batchim ? "과" : "와",
+                _ => batchim && !rieul ? "으로" : "로",       // (으)로: 로 after a vowel or ㄹ
+            };
+        });
+    }
+
+    static readonly System.Text.RegularExpressions.Regex ParticleRx = new(@"이\(가\)|을\(를\)|은\(는\)|와\(과\)|\(으\)로");
+
+    // How the word that ends just before text[end] ends: (known, has a final consonant, final consonant is ㄹ)
+    static (bool Known, bool Batchim, bool Rieul) FinalSound(string text, int end)
+    {
+        int i = end - 1;
+        while (i >= 0 && ("”’\"')]}」』》> ".IndexOf(text[i]) >= 0)) i--;
+        if (i < 0) return (false, false, false);
+        char c = text[i];
+        if (c >= '\uAC00' && c <= '\uD7A3') { int jong = (c - 0xAC00) % 28; return (true, jong != 0, jong == 8); }
+        if (c >= '0' && c <= '9') return (true, "013678".IndexOf(c) >= 0, "178".IndexOf(c) >= 0);   // read as 영 일 이 삼 사 오 육 칠 팔 구
+        c = char.ToLowerInvariant(c);
+        if ("aeiouy".IndexOf(c) >= 0) return (true, false, false);          // Tempo, Square, Stripe
+        if (c == 'l') return (true, true, true);
+        if (c == 'm' || c == 'n') return (true, true, false);
+        return (false, false, false);                                       // k, t, p, r, s ...: pronunciation decides, so don't guess
+    }
+
     public static string Current { get; private set; } = "en";
     public static Lang CurrentLang => Languages.First(l => l.Code == Current);
     public static CultureInfo Culture(string? code = null) =>
@@ -87,8 +126,8 @@ public static partial class Loc
     }
 
     /// <summary>Translate a template, then fill its {0}, {1}… placeholders.</summary>
-    public static string F(string en, params object?[] args) => string.Format(Culture(), T(en), args);
-    public static string FFor(string? code, string en, params object?[] args) => string.Format(Culture(code), For(code, en), args);
+    public static string F(string en, params object?[] args) => ResolveParticles(string.Format(Culture(), T(en), args), Current);
+    public static string FFor(string? code, string en, params object?[] args) => ResolveParticles(string.Format(Culture(code), For(code, en), args), code ?? Current);
 
     /// <summary>"1 entry" / "5 entries": pick the right template by count, then fill {0}.</summary>
     public static string N(int count, string singular, string plural, params object?[] more) =>

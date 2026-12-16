@@ -111,7 +111,7 @@ public static class ExpensesView
         rl.VerticalAlignment = VerticalAlignment.Center; rl.Margin = new Thickness(12, 0, 0, 0);
         var pick = Ui.Btn("Choose file…", () =>
         {
-            var dlg = new OpenFileDialog { Title = Loc.T("RECEIPT (OPTIONAL)"), Filter = "Receipts (*.pdf;*.png;*.jpg;*.jpeg)|*.pdf;*.png;*.jpg;*.jpeg" };
+            var dlg = new OpenFileDialog { Title = Loc.T("RECEIPT (OPTIONAL)"), Filter = Loc.T("Receipts") + " (*.pdf;*.png;*.jpg;*.jpeg)|*.pdf;*.png;*.jpg;*.jpeg" };
             if (dlg.ShowDialog() != true) return;
             try
             {

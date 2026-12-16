@@ -39,8 +39,8 @@ public static class DayView
         }
         else { showFrom = 8; showTo = 18; }
         card.Children.Add(Strip(date, sessions, overlapIds, showFrom, showTo));
-        card.Children.Add(Ui.Text(overlapIds.Count > 0 ? "Each block is an entry in its project's colour. Half-height blocks with an amber edge overlap each other. Hover a block for details."
-                                                       : "Each block is an entry in its project's colour. Hover a block for details.", 12, "FaintBrush", wrap: true).WithMargin(0, 8, 0, 0));
+        card.Children.Add(Ui.Text(Loc.T(overlapIds.Count > 0 ? "Each block is an entry in its project's colour. Half-height blocks with an amber edge overlap each other. Hover a block for details."
+                                                       : "Each block is an entry in its project's colour. Hover a block for details."), 12, "FaintBrush", wrap: true).WithMargin(0, 8, 0, 0));
         root.Children.Add(Ui.Card(card).WithMargin(0, 0, 0, 18));
 
         // ---- overlaps ----

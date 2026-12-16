@@ -206,6 +206,7 @@ public static partial class SelfTest
         Check("a cell above tracked time adds the difference", TimesheetView.CommitCell(proj, day, "3.5") && State.Data.Sessions.First(x => x.Source == "grid").DurationMilliseconds == 5_400_000);
 
         StringTables();
+        StringQuality();
         NeverForget();
         Calendar();
         CsvImports();
@@ -1295,7 +1296,7 @@ public static partial class SelfTest
             var parts = row.Split('|');
             if (parts.Length != Loc.Languages.Length) { bad.Add($"{parts.Length} fields: {parts[0]}"); continue; }
             for (int i = 1; i < parts.Length; i++)
-                if (Ph(parts[i]) != Ph(parts[0]) && !parts[0].EndsWith("entry ({1}).")) bad.Add($"placeholders [{Loc.Languages[i].Code}]: {parts[0]}");
+                if (Ph(parts[i]) != Ph(parts[0])) bad.Add($"placeholders [{Loc.Languages[i].Code}]: {parts[0]}");
             if (keys.TryGetValue(parts[0], out var prev) && !prev.SequenceEqual(parts[1..])) bad.Add($"conflicting duplicate: {parts[0]}");
             keys[parts[0]] = parts[1..];
         }

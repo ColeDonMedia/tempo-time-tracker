@@ -137,7 +137,7 @@ public class InvoicesPage : PageBase
         to.TextChanged += (_, _) => { if (!building && (string)preset.SelectedItem != "Custom" && !applying) preset.SelectedItem = "Custom"; };
 
         var form = new StackPanel();
-        form.Children.Add(Ui.Text(IsQuote ? "Quote details" : "Invoice details", 18, "TextBrush", FontWeights.SemiBold).WithMargin(0, 0, 0, 16));
+        form.Children.Add(Ui.Text(Loc.T(IsQuote ? "Quote details" : "Invoice details"), 18, "TextBrush", FontWeights.SemiBold).WithMargin(0, 0, 0, 16));
         form.Children.Add(Ui.Field("PROJECT", project));
         clientField = Ui.Field("CLIENT", clientBox); form.Children.Add(clientField);
         form.Children.Add(Pair(Ui.Field(IsQuote ? "QUOTE NUMBER" : "INVOICE NUMBER", number), Ui.Field("PO NUMBER", po)));
@@ -478,7 +478,7 @@ public class InvoicesPage : PageBase
 
         var dlg = new SaveFileDialog
         {
-            Title = IsQuote ? "Export quote PDF" : "Export invoice PDF", Filter = "PDF (*.pdf)|*.pdf", DefaultExt = "pdf",
+            Title = Loc.T(IsQuote ? "Export quote PDF" : "Export invoice PDF"), Filter = "PDF (*.pdf)|*.pdf", DefaultExt = "pdf",
             FileName = InvoiceService.SafeName($"{inv.Number} {inv.ClientName}") + ".pdf",
             InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)
         };
@@ -585,8 +585,8 @@ public class InvoicesPage : PageBase
     StackPanel BuildHistory()
     {
         var sp = new StackPanel();
-        sp.Children.Add(Ui.Text(IsQuote ? "Quote history" : "Invoice history", 18, "TextBrush", FontWeights.SemiBold));
-        sp.Children.Add(Ui.Text(IsQuote ? "Track which quotes were sent, accepted or declined." : "Track what's been sent and what's been paid.", 13, "MutedBrush").WithMargin(0, 2, 0, 12));
+        sp.Children.Add(Ui.Text(Loc.T(IsQuote ? "Quote history" : "Invoice history"), 18, "TextBrush", FontWeights.SemiBold));
+        sp.Children.Add(Ui.Text(Loc.T(IsQuote ? "Track which quotes were sent, accepted or declined." : "Track what's been sent and what's been paid."), 13, "MutedBrush").WithMargin(0, 2, 0, 12));
         var all = State.Data.Invoices.Where(i => i.Kind == Kind).OrderByDescending(i => i.IssuedUtc).ToList();
         if (all.Count == 0)
         {
@@ -985,7 +985,7 @@ public class InvoicesPage : PageBase
 
     static void ReExport(Invoice inv)
     {
-        var dlg = new SaveFileDialog { Title = "Export invoice PDF", Filter = "PDF (*.pdf)|*.pdf", DefaultExt = "pdf", FileName = InvoiceService.SafeName($"{inv.Number} {inv.ClientName}") + ".pdf" };
+        var dlg = new SaveFileDialog { Title = Loc.T("Export invoice PDF"), Filter = "PDF (*.pdf)|*.pdf", DefaultExt = "pdf", FileName = InvoiceService.SafeName($"{inv.Number} {inv.ClientName}") + ".pdf" };
         if (dlg.ShowDialog() != true) return;
         try { InvoiceService.WritePdf(inv, dlg.FileName); inv.FilePath = dlg.FileName; State.Notify(); State.Toast("Invoice PDF saved"); }
         catch (Exception ex) { State.Toast(Loc.T("The invoice could not be saved: ") + ex.Message, true); }

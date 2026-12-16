@@ -304,7 +304,7 @@ public static class IntegrationsUi
             var q = search.Text.Trim();
             var matches = all.Where(w => q.Length == 0 || $"{w.Key} {w.Title} {w.Container}".Contains(q, StringComparison.CurrentCultureIgnoreCase)).ToList();
             shown = matches.Take(100).ToList();
-            if (shown.Count == 0 && errors.Count == 0) list.Children.Add(Ui.Text(all.Count == 0 ? "No open tasks assigned to you." : "No matches", 13, "FaintBrush"));
+            if (shown.Count == 0 && errors.Count == 0) list.Children.Add(Ui.Text(Loc.T(all.Count == 0 ? "No open tasks assigned to you." : "No matches"), 13, "FaintBrush"));
             foreach (var w in shown)
             {
                 var item = w;

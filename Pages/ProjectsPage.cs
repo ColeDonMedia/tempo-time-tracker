@@ -261,7 +261,7 @@ public class ProjectsPage : PageBase
             var rb = new RadioButton
             {
                 Style = (Style)Application.Current.FindResource("SwatchButton"), GroupName = "color",
-                Background = new System.Windows.Media.SolidColorBrush(Ui.ProjColor(c)), IsChecked = c == color, ToolTip = char.ToUpper(c[0]) + c[1..]
+                Background = new System.Windows.Media.SolidColorBrush(Ui.ProjColor(c)), IsChecked = c == color, ToolTip = Loc.T(char.ToUpper(c[0]) + c[1..])
             };
             var cc2 = c; rb.Checked += (_, _) => color = cc2;
             System.Windows.Automation.AutomationProperties.SetName(rb, cc2);

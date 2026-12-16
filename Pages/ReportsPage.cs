@@ -233,7 +233,7 @@ public class ReportsPage : PageBase
     void ExportCsv(ReportResult res, ReportFilter f)
     {
         if (res.Rows.Count == 0) { State.Toast("There are no entries to export yet.", true); return; }
-        var dlg = new SaveFileDialog { Title = "Export CSV", Filter = "CSV file (*.csv)|*.csv", DefaultExt = "csv", FileName = $"tempo-report-{DateTime.Now:yyyy-MM-dd}.csv" };
+        var dlg = new SaveFileDialog { Title = Loc.T("Export CSV"), Filter = Loc.T("CSV file") + " (*.csv)|*.csv", DefaultExt = "csv", FileName = $"tempo-report-{DateTime.Now:yyyy-MM-dd}.csv" };
         if (dlg.ShowDialog() != true) return;
         try { File.WriteAllText(dlg.FileName, ReportEngine.Csv(res, f), new UTF8Encoding(true)); State.Toast("Report saved"); }
         catch (Exception ex) { State.Toast(Loc.T("Export failed: ") + ex.Message, true); }
@@ -242,7 +242,7 @@ public class ReportsPage : PageBase
     void ExportPdf(ReportResult res, ReportFilter f)
     {
         if (res.Rows.Count == 0) { State.Toast("There are no entries to export yet.", true); return; }
-        var dlg = new SaveFileDialog { Title = "Export report PDF", Filter = "PDF (*.pdf)|*.pdf", DefaultExt = "pdf", FileName = $"tempo-report-{DateTime.Now:yyyy-MM-dd}.pdf" };
+        var dlg = new SaveFileDialog { Title = Loc.T("Export report PDF"), Filter = "PDF (*.pdf)|*.pdf", DefaultExt = "pdf", FileName = $"tempo-report-{DateTime.Now:yyyy-MM-dd}.pdf" };
         if (dlg.ShowDialog() != true) return;
         try { ReportEngine.WritePdf(res, f, RangeText(f), FilterText(), dlg.FileName); State.Toast("Report saved"); }
         catch (Exception ex) { State.Toast(Loc.T("Export failed: ") + ex.Message, true); }
