@@ -399,11 +399,11 @@ public static class CsvImport
             Client? client = null;
             if (r.Client.Length > 0)
             {
-                client = clients.FirstOrDefault(c => c.Name.Equals(r.Client, StringComparison.CurrentCultureIgnoreCase));
+                client = clients.FirstOrDefault(c => c.Name.Equals(r.Client, StringComparison.OrdinalIgnoreCase));
                 if (client == null) { client = new Client { Name = r.Client }; clients.Add(client); newClients.Add(client); }
             }
             var pname = r.Project.Length > 0 ? r.Project : "Imported";
-            var proj = projects.FirstOrDefault(p => p.Name.Equals(pname, StringComparison.CurrentCultureIgnoreCase) && (client == null ? p.ClientId == "" : p.ClientId == client.Id));
+            var proj = projects.FirstOrDefault(p => p.Name.Equals(pname, StringComparison.OrdinalIgnoreCase) && (client == null ? p.ClientId == "" : p.ClientId == client.Id));
             if (proj == null)
             {
                 proj = new Project { Name = pname, ClientId = client?.Id ?? "", Client = client?.Name ?? "", ClientEmail = client?.Email ?? "", HourlyRate = r.Rate ?? defaultRate, Color = Ui.ProjectColors[projects.Count % Ui.ProjectColors.Length] };

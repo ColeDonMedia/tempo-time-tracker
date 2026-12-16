@@ -60,7 +60,7 @@ public static class UiTest
         try
         {
             var pages = new[] { "Overview", "Projects", "Clients", "Entries", "Invoices", "Reports", "Settings" };
-            foreach (var lang in Loc.Languages)
+            foreach (var lang in Loc.AllLanguages)
             {
                 Loc.Set(lang.Code); State.Data.Settings.Language = lang.Code;
                 win.RefreshLanguage();

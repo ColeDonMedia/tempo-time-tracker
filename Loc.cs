@@ -85,18 +85,18 @@ public static partial class Loc
     }
 
     public static string Current { get; private set; } = "en";
-    public static Lang CurrentLang => Languages.First(l => l.Code == Current);
+    public static Lang CurrentLang => AllLanguages.First(l => l.Code == Current);
     public static CultureInfo Culture(string? code = null) =>
-        CultureInfo.GetCultureInfo((Languages.FirstOrDefault(l => l.Code == (code ?? Current)) ?? Languages[0]).Culture);
+        CultureInfo.GetCultureInfo((AllLanguages.FirstOrDefault(l => l.Code == (code ?? Current)) ?? Languages[0]).Culture);
 
     /// <summary>Picks the saved language, or the Windows display language on first run, and applies it.</summary>
     public static void Init()
     {
         var s = State.Data.Settings;
-        if (string.IsNullOrEmpty(s.Language) || Languages.All(l => l.Code != s.Language))
+        if (string.IsNullOrEmpty(s.Language) || Available().All(l => l.Code != s.Language))
         {
             var two = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
-            s.Language = Languages.Any(l => l.Code == two) ? two : "en";
+            s.Language = Available().Any(l => l.Code == two) ? two : "en";
             // first run: match the clock style Windows uses (most of the world uses 24-hour time)
             s.Use24Hour = !CultureInfo.CurrentCulture.DateTimeFormat.ShortTimePattern.Contains('t');
         }
@@ -105,7 +105,7 @@ public static partial class Loc
 
     public static void Set(string code)
     {
-        Current = Languages.Any(l => l.Code == code) ? code : "en";
+        Current = AllLanguages.Any(l => l.Code == code) ? code : "en";
         var ci = Culture();
         CultureInfo.DefaultThreadCurrentCulture = ci;
         CultureInfo.DefaultThreadCurrentUICulture = ci;
@@ -121,7 +121,8 @@ public static partial class Loc
     {
         if (string.IsNullOrEmpty(en) || string.IsNullOrEmpty(code) || code == "en") return en;
         int i = Array.FindIndex(Languages, l => l.Code == code);
-        if (i <= 0) return en;
+        if (i < 0) return ExtraTable(code).TryGetValue(en, out var x) ? x : en;
+        if (i == 0) return en;
         return Table.TryGetValue(en, out var tr) && !string.IsNullOrEmpty(tr[i - 1]) ? tr[i - 1] : en;
     }
 

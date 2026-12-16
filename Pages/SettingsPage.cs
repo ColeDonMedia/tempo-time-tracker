@@ -26,7 +26,8 @@ public class SettingsPage : PageBase
         material.SelectionChanged += (_, _) => { s.Backdrop = (string)material.SelectedItem; State.Save(); foreach (Window w in Application.Current.Windows) Backdrop.Apply(w); };
         var a = new StackPanel();
         a.Children.Add(Section("Appearance", "Glass material follows Windows 11. Older Windows falls back to a solid look."));
-        var lang = Ui.Combo(Loc.Languages.ToList(), Loc.CurrentLang);
+        var langs = Loc.Available(); if (!langs.Contains(Loc.CurrentLang)) langs.Add(Loc.CurrentLang);   // a language picked with --lang stays selectable
+        var lang = Ui.Combo(langs, Loc.CurrentLang);
         lang.SelectionChanged += (_, _) =>
         {
             if (lang.SelectedItem is Loc.Lang l && l.Code != Loc.Current)
