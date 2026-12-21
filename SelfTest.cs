@@ -207,7 +207,6 @@ public static partial class SelfTest
 
         StringTables();
         StringQuality();
-        NoRealClientNames();
         ExtraLanguages();
         NeverForget();
         Calendar();

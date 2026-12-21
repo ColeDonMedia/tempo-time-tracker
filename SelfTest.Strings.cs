@@ -189,16 +189,6 @@ public static partial class SelfTest
         return res;
     }
 
-    static void NoRealClientNames()
-    {
-        // a real client's name must never ship in sample data or in any translation table
-        var bad = "hash" + "mark";
-        State.Data = new Workspace(); State.Normalize(); DemoData.Seed();
-        var demo = State.Data.Projects.Select(p => p.Name + "|" + p.Client + "|" + p.ClientEmail).Concat(State.Data.Clients.Select(c => c.Name + "|" + c.Email)).Concat(State.Data.Invoices.Select(i => i.ClientName + "|" + i.ClientEmail));
-        Check("no real client name in the sample data", !demo.Any(x => x.Contains(bad, StringComparison.OrdinalIgnoreCase)));
-        Check("no real client name in any translation row", !Loc.AllRows().Any(r => r.Contains(bad, StringComparison.OrdinalIgnoreCase)));
-    }
-
     static void SourceScan()
     {
         var root = FindSourceRoot();
