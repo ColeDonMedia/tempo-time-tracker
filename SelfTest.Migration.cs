@@ -8,10 +8,10 @@ public static partial class SelfTest
 {
     const string OldFormatJson = """
     {
-      "Projects": [ { "Id": "p1", "Name": "Brand identity refresh", "Client": "Hashmark", "ClientEmail": "ap@hashmark.example", "ClientAddress": "", "HourlyRate": 95, "Color": "blue", "Archived": false, "ClientId": "afc9933cd9a54b9ca483ef44616fae83", "Billable": true, "BudgetType": "Hours", "BudgetValue": 10, "BudgetPeriod": "Total", "AlertedWarn": false, "AlertedOver": false, "AlertPeriodKey": "", "CostRate": 0 } ],
-      "Clients": [ { "Id": "afc9933cd9a54b9ca483ef44616fae83", "Name": "Hashmark", "Email": "ap@hashmark.example", "Address": "", "TaxId": "", "Notes": "", "DefaultRate": null, "Currency": "", "PaymentTermsDays": null, "TaxPercent": null, "ReverseCharge": false, "Archived": false } ],
+      "Projects": [ { "Id": "p1", "Name": "Brand identity refresh", "Client": "Brightmark", "ClientEmail": "ap@brightmark.example", "ClientAddress": "", "HourlyRate": 95, "Color": "blue", "Archived": false, "ClientId": "afc9933cd9a54b9ca483ef44616fae83", "Billable": true, "BudgetType": "Hours", "BudgetValue": 10, "BudgetPeriod": "Total", "AlertedWarn": false, "AlertedOver": false, "AlertPeriodKey": "", "CostRate": 0 } ],
+      "Clients": [ { "Id": "afc9933cd9a54b9ca483ef44616fae83", "Name": "Brightmark", "Email": "ap@brightmark.example", "Address": "", "TaxId": "", "Notes": "", "DefaultRate": null, "Currency": "", "PaymentTermsDays": null, "TaxPercent": null, "ReverseCharge": false, "Archived": false } ],
       "Invoices": [ {
-        "Id": "bd016edbe9f243238b27b8e61182482e", "Number": "INV-2026-002", "ProjectId": "p1", "ProjectName": "Brand identity refresh", "ClientName": "Hashmark", "ClientEmail": "", "ClientAddress": "", "PoNumber": "",
+        "Id": "bd016edbe9f243238b27b8e61182482e", "Number": "INV-2026-002", "ProjectId": "p1", "ProjectName": "Brand identity refresh", "ClientName": "Brightmark", "ClientEmail": "", "ClientAddress": "", "PoNumber": "",
         "IssuedUtc": "2026-11-12T04:11:24.5929879Z", "DueUtc": "2026-11-26T04:11:24.5929887Z", "PeriodFrom": "2026-10-12T00:00:00-06:00", "PeriodTo": "2026-11-11T00:00:00-07:00", "TimeZoneId": "UTC", "Currency": "USD",
         "Lines": [ { "Description": "Design & revisions", "Hours": 14.5, "Rate": 70, "Amount": 1015.0, "Kind": "Time" }, { "Description": "Investor deck", "Hours": 1, "Rate": 2400, "Amount": 2400.0, "Kind": "Custom" } ],
         "TotalHours": 14.5, "Subtotal": 3415.0, "DiscountPercent": 0, "DiscountAmount": 0.0, "TaxLabel": "Tax", "TaxPercent": 0, "TaxAmount": 0.0, "Total": 3415.0, "Status": "Issued", "PaidUtc": null, "Kind": "Invoice", "Template": "Classic",

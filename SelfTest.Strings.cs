@@ -98,7 +98,7 @@ public static partial class SelfTest
         Check("josa: ㄹ-final word takes 로, not 으로", Loc.ResolveParticles("서울(으)로") == "서울로" && Loc.ResolveParticles("서울이(가)") == "서울이");
         Check("josa: digits are read as Korean numerals (3=삼 has a final consonant, 2=이 does not)", Loc.ResolveParticles("3이(가) 2이(가) 10이(가)") == "3이 2가 10이");
         Check("josa: closing quotes and brackets are skipped when looking at the last syllable", Loc.ResolveParticles("“프로젝트”을(를) “고객”을(를) 청구서(2025)을(를)") == "“프로젝트”를 “고객”을 청구서(2025)를");
-        Check("josa: Latin words ending in a vowel letter resolve, ambiguous ones keep the 이(가) form", Loc.ResolveParticles("Tempo이(가)") == "Tempo가" && Loc.ResolveParticles("Hashmark이(가)") == "Hashmark이(가)");
+        Check("josa: Latin words ending in a vowel letter resolve, ambiguous ones keep the 이(가) form", Loc.ResolveParticles("Tempo이(가)") == "Tempo가" && Loc.ResolveParticles("Brightmark이(가)") == "Brightmark이(가)");
         Check("josa: Loc.FFor fills the placeholder first and then picks the particle", Loc.FFor("ko", "{0} is over budget", "고객") == Loc.FFor("ko", "{0} is over budget", "고객") && !Loc.FFor("ko", "{0} is over budget", "고객").Contains("(가)"));
         Check("josa: non-Korean text is left alone", Loc.ResolveParticles("Item(s) and 이(가) in other text", "de") == "Item(s) and 이(가) in other text");
 
@@ -187,6 +187,16 @@ public static partial class SelfTest
             j++;
         }
         return res;
+    }
+
+    static void NoRealClientNames()
+    {
+        // a real client's name must never ship in sample data or in any translation table
+        var bad = "hash" + "mark";
+        State.Data = new Workspace(); State.Normalize(); DemoData.Seed();
+        var demo = State.Data.Projects.Select(p => p.Name + "|" + p.Client + "|" + p.ClientEmail).Concat(State.Data.Clients.Select(c => c.Name + "|" + c.Email)).Concat(State.Data.Invoices.Select(i => i.ClientName + "|" + i.ClientEmail));
+        Check("no real client name in the sample data", !demo.Any(x => x.Contains(bad, StringComparison.OrdinalIgnoreCase)));
+        Check("no real client name in any translation row", !Loc.AllRows().Any(r => r.Contains(bad, StringComparison.OrdinalIgnoreCase)));
     }
 
     static void SourceScan()

@@ -93,7 +93,7 @@ public static partial class Loc
         "Project updated|Proyecto actualizado|Projet mis à jour|Projekt aktualisiert|Projeto atualizado|Progetto aggiornato|プロジェクトを更新しました|项目已更新|프로젝트를 업데이트했습니다",
         "{0} / hr|{0} / h|{0} / h|{0} / Std.|{0} / h|{0} / h|{0} / 時間|{0} / 小时|{0} / 시간",
         "e.g. Brand identity refresh|p. ej. Renovación de identidad de marca|p. ex. Refonte d'identité de marque|z. B. Marken-Relaunch|ex.: Renovação de identidade visual|es. Restyling dell'identità del marchio|例:ブランドアイデンティティの刷新|例如:品牌形象焕新|예: 브랜드 아이덴티티 리뉴얼",
-        "e.g. Hashmark|p. ej. Hashmark|p. ex. Hashmark|z. B. Hashmark|ex.: Hashmark|es. Hashmark|例:Hashmark|例如:Hashmark|예: Hashmark",
+        "e.g. Brightmark|p. ej. Brightmark|p. ex. Brightmark|z. B. Brightmark|ex.: Brightmark|es. Brightmark|例:Brightmark|例如:Brightmark|예: Brightmark",
         "Street, city, postcode|Calle, ciudad, código postal|Rue, ville, code postal|Straße, Ort, PLZ|Rua, cidade, CEP|Via, città, CAP|番地、市区町村、郵便番号|街道、城市、邮编|도로명, 도시, 우편번호",
         "PROJECT NAME|NOMBRE DEL PROYECTO|NOM DU PROJET|PROJEKTNAME|NOME DO PROJETO|NOME DEL PROGETTO|プロジェクト名|项目名称|프로젝트 이름",
         "PERSON OR BRAND (BILL TO)|PERSONA O MARCA (FACTURAR A)|PERSONNE OU MARQUE (FACTURER À)|PERSON ODER MARKE (RECHNUNG AN)|PESSOA OU MARCA (FATURAR PARA)|PERSONA O MARCHIO (FATTURARE A)|担当者またはブランド(請求先)|个人或品牌(开票对象)|사람 또는 브랜드(청구 대상)",

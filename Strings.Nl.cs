@@ -89,7 +89,7 @@ public static partial class Loc
         "Project updated|Project bijgewerkt",
         "{0} / hr|{0} / uur",
         "e.g. Brand identity refresh|bijv. Vernieuwing huisstijl",
-        "e.g. Hashmark|bijv. Hashmark",
+        "e.g. Brightmark|bijv. Brightmark",
         "Street, city, postcode|Straat, postcode, plaats",
         "PROJECT NAME|PROJECTNAAM",
         "PERSON OR BRAND (BILL TO)|PERSOON OF MERK (FACTUUR AAN)",

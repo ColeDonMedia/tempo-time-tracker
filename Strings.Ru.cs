@@ -89,7 +89,7 @@ public static partial class Loc
         "Project updated|Проект обновлён",
         "{0} / hr|{0} / ч",
         "e.g. Brand identity refresh|напр. Обновление фирменного стиля",
-        "e.g. Hashmark|напр. Hashmark",
+        "e.g. Brightmark|напр. Brightmark",
         "Street, city, postcode|Улица, город, индекс",
         "PROJECT NAME|НАЗВАНИЕ ПРОЕКТА",
         "PERSON OR BRAND (BILL TO)|ЧЕЛОВЕК ИЛИ БРЕНД (ПЛАТЕЛЬЩИК)",

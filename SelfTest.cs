@@ -65,13 +65,13 @@ public static partial class SelfTest
     {
         // ---------- client migration from old text-only data ----------
         State.Data = new Workspace();
-        State.Data.Projects.Add(new Project { Id = "a", Name = "Logo", Client = "Hashmark", ClientEmail = "ap@h.example", HourlyRate = 100 });
-        State.Data.Projects.Add(new Project { Id = "b", Name = "Site", Client = "  hashmark ", HourlyRate = 80 });
+        State.Data.Projects.Add(new Project { Id = "a", Name = "Logo", Client = "Brightmark", ClientEmail = "ap@h.example", HourlyRate = 100 });
+        State.Data.Projects.Add(new Project { Id = "b", Name = "Site", Client = "  brightmark ", HourlyRate = 80 });
         State.Data.Projects.Add(new Project { Id = "c", Name = "Deck", Client = "Orbit", HourlyRate = 120 });
         State.Normalize();
         Check("migration merges the same client by name", State.Data.Clients.Count == 2, State.Data.Clients.Count.ToString());
         Check("both projects share one client id", State.Data.Projects[0].ClientId == State.Data.Projects[1].ClientId && State.Data.Projects[0].ClientId != "");
-        Check("client picks up the project's email", State.Data.Clients.First(c => c.Name == "Hashmark").Email == "ap@h.example");
+        Check("client picks up the project's email", State.Data.Clients.First(c => c.Name == "Brightmark").Email == "ap@h.example");
         State.Normalize();
         Check("migration is idempotent", State.Data.Clients.Count == 2);
 
@@ -207,6 +207,7 @@ public static partial class SelfTest
 
         StringTables();
         StringQuality();
+        NoRealClientNames();
         ExtraLanguages();
         NeverForget();
         Calendar();
@@ -481,7 +482,7 @@ public static partial class SelfTest
         System.Text.Json.JsonElement J(string json) => System.Text.Json.JsonDocument.Parse(json).RootElement;
         Invoice Sq(string cur = "USD")
         {
-            var i = new Invoice { Id = "0123456789abcdef0123456789abcdef", Number = "INV-2026-041", Currency = cur, Status = "Issued", ClientName = "Hashmark Studio", ClientEmail = "ap@hashmark.example",
+            var i = new Invoice { Id = "0123456789abcdef0123456789abcdef", Number = "INV-2026-041", Currency = cur, Status = "Issued", ClientName = "Brightmark Studio", ClientEmail = "ap@brightmark.example",
                                   TimeZoneId = "UTC", IssuedUtc = new DateTime(2026, 11, 10, 12, 0, 0, DateTimeKind.Utc), DueUtc = new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc) };
             i.Lines.Add(new InvoiceLine { Description = "Design \"review\" & fixes", Hours = 2.5m, Rate = 80m, Amount = 200m, Kind = "Time" });
             i.Lines.Add(new InvoiceLine { Description = "Stock photo", Amount = 33.33m, Kind = "Expense" });
@@ -515,12 +516,12 @@ public static partial class SelfTest
             && fp != SquareSync.Fingerprint(edited) && fp == SquareSync.Fingerprint(withPay));
 
         var retry = Sq(); retry.SquareAttempt = 1;
-        var ck = SquareSync.CustomerKey("AP@Hashmark.example ");
+        var ck = SquareSync.CustomerKey("AP@Brightmark.example ");
         Check("square: request keys fit Square's limits and never repeat after a draft is replaced",
             SquareSync.OrderKey(ok, fp, false).Length <= 192 && SquareSync.InvoiceKey(ok, fp).Length <= 128 && SquareSync.PublishKey(ok, fp).Length <= 128 && ck.Length <= 45
             && SquareSync.OrderKey(ok, fp, false) != SquareSync.OrderKey(ok, fp, true) && SquareSync.InvoiceKey(ok, fp) != SquareSync.InvoiceKey(retry, fp)
             && SquareSync.InvoiceKey(ok, fp) != SquareSync.PublishKey(ok, fp) && SquareSync.OrderKey(ok, fp, false).Length > 0);
-        Check("square: customer key is the same for any spelling of the email and doesn't contain it", ck == SquareSync.CustomerKey("ap@hashmark.example") && !ck.Contains("hashmark"));
+        Check("square: customer key is the same for any spelling of the email and doesn't contain it", ck == SquareSync.CustomerKey("ap@brightmark.example") && !ck.Contains("brightmark"));
 
         // order: Tempo's lines, discount and taxes apply to the work lines only; a late fee is never discounted or taxed
         var lf = Sq(); lf.LateFeeAmount = 15m;
@@ -568,9 +569,9 @@ public static partial class SelfTest
             usd.GetProperty("card").GetBoolean() && usd.GetProperty("bank_account").GetBoolean() && gbp.GetProperty("card").GetBoolean() && !gbp.GetProperty("bank_account").GetBoolean());
 
         // customers
-        Check("square customer: search by exact email", J(SquareSync.CustomerSearchBody(" ap@hashmark.example ")).GetProperty("query").GetProperty("filter").GetProperty("email_address").GetProperty("exact").GetString() == "ap@hashmark.example");
+        Check("square customer: search by exact email", J(SquareSync.CustomerSearchBody(" ap@brightmark.example ")).GetProperty("query").GetProperty("filter").GetProperty("email_address").GetProperty("exact").GetString() == "ap@brightmark.example");
         var cb = J(SquareSync.CustomerBody(ok, "ck"));
-        Check("square customer: created with email, company name and key", cb.GetProperty("email_address").GetString() == "ap@hashmark.example" && cb.GetProperty("company_name").GetString() == "Hashmark Studio" && cb.GetProperty("idempotency_key").GetString() == "ck");
+        Check("square customer: created with email, company name and key", cb.GetProperty("email_address").GetString() == "ap@brightmark.example" && cb.GetProperty("company_name").GetString() == "Brightmark Studio" && cb.GetProperty("idempotency_key").GetString() == "ck");
         Check("square customer: id from a search or a create, null otherwise",
             SquareSync.CustomerId("{\"customers\":[{\"id\":\"C1\"}]}") == "C1" && SquareSync.CustomerId("{\"customer\":{\"id\":\"C2\"}}") == "C2" && SquareSync.CustomerId("{}") == null && SquareSync.CustomerId("[") == null);
 
@@ -589,7 +590,7 @@ public static partial class SelfTest
         // payments back into Tempo
         var linked = Sq(); linked.SquareInvoiceId = "inv:0-abc";
         var t1 = new DateTime(2026, 11, 20, 9, 0, 0, DateTimeKind.Utc);
-        var s1 = new SquareInvoiceState("inv:0-abc", "PARTIALLY_PAID", 3, 10000, SquareSync.ToMinor(linked.GrandTotal, "USD"), "USD", "", "INV-2026-041", "L1", "ap@hashmark.example");
+        var s1 = new SquareInvoiceState("inv:0-abc", "PARTIALLY_PAID", 3, 10000, SquareSync.ToMinor(linked.GrandTotal, "USD"), "USD", "", "INV-2026-041", "L1", "ap@brightmark.example");
         Check("square sync: a partial payment is recorded once", SquareSync.Apply(linked, s1, t1) && linked.AmountPaid == 100m && linked.Status == "Issued" && linked.SquareStatus == "PARTIALLY_PAID"
             && !SquareSync.Apply(linked, s1, t1) && linked.Payments.Count == 1 && linked.Payments[0].Note == "Square");
         var s2 = s1 with { Status = "PAID", Version = 4, PaidMinor = SquareSync.ToMinor(linked.GrandTotal, "USD") };
@@ -1217,12 +1218,12 @@ public static partial class SelfTest
         Check("csv reader handles quotes, commas, escaped quotes and newlines", t.Count == 3 && t[1][0] == "x, y" && t[1][1] == "say \"hi\"" && t[1][2] == "line1\nline2" && t[2][1] == "", t.Count.ToString());
 
         var toggl = "User,Email,Client,Project,Task,Description,Billable,Start date,Start time,End date,End time,Duration,Tags,Amount (USD)\n" +
-                    "Sam,sam@x.example,Hashmark,Logo refresh,,Sketches,Yes,2026-11-03,09:00:00,2026-11-03,10:30:00,01:30:00,\"design, print\",150.00\n" +
+                    "Sam,sam@x.example,Brightmark,Logo refresh,,Sketches,Yes,2026-11-03,09:00:00,2026-11-03,10:30:00,01:30:00,\"design, print\",150.00\n" +
                     "Sam,sam@x.example,,Internal,,Admin,No,2026-11-03,11:00:00,2026-11-03,11:15:00,00:15:00,,\n";
         var tt = CsvImport.ReadCsv(toggl);
         Check("detects Toggl exports", CsvImport.Detect(tt[0]) == "Toggl", CsvImport.Detect(tt[0]) ?? "null");
         var (tr, tsk) = CsvImport.Map(tt, "Toggl");
-        Check("maps Toggl rows (duration, billable, tags, client)", tr.Count == 2 && tsk == 0 && tr[0].DurationMs == 5_400_000 && tr[0].Billable && tr[0].Tags.SequenceEqual(new[] { "design", "print" }) && tr[0].Client == "Hashmark" && tr[0].StartLocal == new DateTime(2026, 11, 3, 9, 0, 0) && !tr[1].Billable);
+        Check("maps Toggl rows (duration, billable, tags, client)", tr.Count == 2 && tsk == 0 && tr[0].DurationMs == 5_400_000 && tr[0].Billable && tr[0].Tags.SequenceEqual(new[] { "design", "print" }) && tr[0].Client == "Brightmark" && tr[0].StartLocal == new DateTime(2026, 11, 3, 9, 0, 0) && !tr[1].Billable);
 
         var harvest = "Date,Client,Project,Project Code,Task,Notes,Hours,Hours Rounded,Billable?,Invoiced?,Approved?,First Name,Last Name,Roles,Employee?,Billable Rate,Billable Amount,Cost Rate,Cost Amount,Currency,External Reference URL\n" +
                       "2026-11-04,Orbit Labs,Pitch deck,,Design,Slides 1-8,2.25,2.25,Yes,No,No,Sam,Lee,,Yes,120,270,0,0,US Dollar - USD,\n";
@@ -1232,8 +1233,8 @@ public static partial class SelfTest
         Check("maps Harvest rows (decimal hours, rate, task + notes)", hr.Count == 1 && hr[0].DurationMs == 8_100_000 && hr[0].Rate == 120m && hr[0].Task == "Design: Slides 1-8" && hr[0].StartLocal.Date == new DateTime(2026, 11, 4));
 
         var clock = "Project,Client,Description,Task,User,Group,Email,Tags,Billable,Start Date,Start Time,End Date,End Time,Duration (h),Duration (decimal),Billable Rate (USD),Billable Amount (USD)\n" +
-                    "Website,Hashmark,Homepage build,,Sam,,sam@x.example,dev,Yes,11/05/2026,01:15:00 PM,11/05/2026,03:45:00 PM,02:30:00,2.50,95.00,237.50\n" +
-                    "Website,Hashmark,Broken row,,Sam,,sam@x.example,,Yes,not a date,xx,,,,,,\n";
+                    "Website,Brightmark,Homepage build,,Sam,,sam@x.example,dev,Yes,11/05/2026,01:15:00 PM,11/05/2026,03:45:00 PM,02:30:00,2.50,95.00,237.50\n" +
+                    "Website,Brightmark,Broken row,,Sam,,sam@x.example,,Yes,not a date,xx,,,,,,\n";
         var ct = CsvImport.ReadCsv(clock);
         Check("detects Clockify exports", CsvImport.Detect(ct[0]) == "Clockify");
         var (cr, cskip) = CsvImport.Map(ct, "Clockify");

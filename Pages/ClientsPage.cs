@@ -117,7 +117,7 @@ public class ClientsPage : PageBase
     public static Client? EditClient(Client? editing)
     {
         var d = State.Data;
-        var name = Ui.Input(editing?.Name ?? "", "e.g. Hashmark");
+        var name = Ui.Input(editing?.Name ?? "", "e.g. Brightmark");
         var email = Ui.Input(editing?.Email ?? "", "billing@client.com");
         var contact = Ui.Input(editing?.ContactName ?? "", "Who receives the invoice");
         var phone = Ui.Input(editing?.Phone ?? "", "+1 555 0100");
