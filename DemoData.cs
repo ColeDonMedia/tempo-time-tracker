@@ -20,7 +20,7 @@ public static class DemoData
         d.Projects.AddRange(new[]
         {
             new Project { Id = "p1", Name = "Brand identity refresh", Client = "Brightmark", HourlyRate = 95, Color = "blue", ClientEmail = "ap@brightmark.example", BudgetType = "Hours", BudgetValue = 10 },
-            new Project { Id = "p2", Name = "Website redesign", Client = "Lohman Scholars", HourlyRate = 82.5m, Color = "mint", BudgetType = "Fixed", BudgetValue = 4500 },
+            new Project { Id = "p2", Name = "Website redesign", Client = "Marlow Academy", HourlyRate = 82.5m, Color = "mint", BudgetType = "Fixed", BudgetValue = 4500 },
             new Project { Id = "p3", Name = "Packaging illustrations", Client = "Fernweh Tea", HourlyRate = 70, Color = "teal", BudgetType = "Amount", BudgetValue = 900 },
             new Project { Id = "p4", Name = "Pitch deck", Client = "Orbit Labs", HourlyRate = 110, Color = "violet" },
         });
