@@ -124,7 +124,11 @@ public sealed class MiniWindow : Window
         bottom.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         combo = Ui.Combo(projects, locked ?? projects.FirstOrDefault());
         combo.FontSize = 12;
-        combo.Padding = new Thickness(8, 0, 22, 0);
+        combo.Padding = new Thickness(8, 0, 30, 0);   // the arrow sits 24px in from the right
+        var shown = new FrameworkElementFactory(typeof(TextBlock));
+        shown.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding());
+        shown.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
+        combo.ItemTemplate = new DataTemplate { VisualTree = shown };
         combo.Height = 30;
         combo.VerticalContentAlignment = VerticalAlignment.Center;
         combo.IsEnabled = projects.Count > 0;

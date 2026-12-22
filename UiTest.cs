@@ -133,6 +133,19 @@ public static class UiTest
                 Dialogs.SetError(Dialogs.ErrorLabel(), "Add at least one line item.", group);
                 Check("dialog error: a group of controls gets the cursor on its first one", System.Windows.Input.FocusManager.GetFocusedElement(host) == addLine);
                 host.Close();
+                // renamed rather than selected: choosing a project in the mini timer really switches the running timer
+                var names = State.ActiveProjects.Select(x => (Project: x, x.Name)).ToList();
+                foreach (var n in names) n.Project.Name = "A project with a very long name that cannot fit in the mini timer";
+                var mini = new MiniWindow { Left = -6000, Top = 0, ShowInTaskbar = false };
+                mini.Show(); mini.UpdateLayout();
+                IEnumerable<DependencyObject> Under(DependencyObject n) => Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(n)).Select(i => VisualTreeHelper.GetChild(n, i)).SelectMany(c => new[] { c }.Concat(Under(c)));
+                var pick = Under(mini).OfType<ComboBox>().First();
+                var label = Under(pick).OfType<TextBlock>().First(); var arrow = Under(pick).OfType<System.Windows.Shapes.Path>().First();
+                var labelRight = label.TransformToAncestor(pick).Transform(new Point(label.ActualWidth, 0)).X;
+                var arrowLeft = arrow.TransformToAncestor(pick).Transform(new Point(0, 0)).X;
+                Check("mini timer: a long project name stops short of the drop-down arrow and ends in an ellipsis", labelRight <= arrowLeft && label.TextTrimming == TextTrimming.CharacterEllipsis, $"{labelRight} vs {arrowLeft}");
+                mini.Shutdown();
+                foreach (var n in names) n.Project.Name = n.Name;
             }
             Dialogs.CaptureDir = null;
 
