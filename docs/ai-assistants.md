@@ -216,7 +216,7 @@ If your PC has no mail program that Tempo can attach files with, Tempo opens a p
 
 ### Flat-rate work
 
-For a project you charge a set price for, give it a flat fee: *"Add the project Shop launch for Orbit Labs with a flat fee of 6000."* (or **update_project** with `fixed_fee` on a project that has no budget or already has a fixed fee). Then:
+For a project you charge a set price for, give it a flat fee: *"Add the project Shop launch for Acme Co with a flat fee of 6000."* (or **update_project** with `fixed_fee` on a project that has no budget or already has a fixed fee). Then:
 
 - *"Invoice a 50% deposit on Shop launch."* bills that part of the fee (`amount`). Tempo never bills more than the fee that is left, so the assistant cannot invoice the same fee twice.
 - *"Invoice the rest of Shop launch."* bills whatever remains of the fee, plus unbilled expenses. When the fee is fully billed and nothing else is unbilled, Tempo says so and creates nothing.

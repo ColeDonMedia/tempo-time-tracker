@@ -60,7 +60,8 @@
 ### Clients, projects and money
 - **Clients** as real records: email, phone, billing contact, tax ID, default rate, currency and payment terms. Each **project** has its own hourly rate, or a **flat rate** (fixed fee) billed in parts as the work goes, plus an optional **job-site address** and **job status** (Lead, Scheduled, In progress, Done).
 - **Budgets**: hours, amount, fixed fee or monthly retainer, with alerts at 80% and 100%.
-- **Expenses** with receipt files, billable onto invoices.
+- **Expenses** with receipt files, billable onto invoices, and a CSV export of the list you are looking at.
+- **Client statements (PDF)**: invoices and payments between two dates with a running balance, what is still owed and how overdue it is (0 to 90+ days). Currencies are listed separately, never added together.
 - **Reports**: filter by date, client, project or tag, group by any of them (or by team member), and export to CSV or PDF.
 - **Profit**: set what an hour costs you and reports show cost, profit and margin.
 - **Several currencies**: bill clients in their own currency; an exchange-rate table converts everything into yours for reports.
@@ -75,6 +76,8 @@
 - **Reminders due**: the Invoices page lists overdue invoices until you send a reminder or snooze it, with Windows notifications. *Mark as sent* records invoices you sent outside Tempo.
 - Paid, Partial, Overdue and Void at a glance, and **receivables** on the Overview (outstanding and overdue, per currency). Billed entries are marked, so nothing is invoiced twice.
 - **CSV export for your accountant**: *Export CSV* on the invoice list writes one row per invoice (dates, status, subtotal, discount, one column per tax, late fee, total, paid, balance); *Export line items* writes every line. Plain numbers with a dot, spreadsheet formulas in text are defused.
+- **Payment receipts (PDF)** for any payment, showing the balance left after it, and an *Export payments* CSV of the money received.
+- **Duplicate** an invoice or quote: a fresh number and date, with no payments, sending history or billed time carried over.
 - **Taxes**: a second tax line (for example GST + PST), **EU reverse charge** with the required wording, and a **tax report** per tax and currency.
 - **Email from Tempo**: opens a ready-to-send email in your mail app with the PDF attached, in the invoice's language. You press Send yourself, unless you switch on automatic reminders below. Overdue invoices get a **payment reminder** button.
 - **Automatic payment reminders by email (optional, off by default)**: in *Settings → Billing defaults* you can let Tempo send the reminder and a fresh invoice PDF itself, over your own SMTP account (STARTTLS only; Tempo never sends a password without TLS, and port 465 / implicit TLS is not supported, use 587).

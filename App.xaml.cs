@@ -108,17 +108,17 @@ public partial class App : Application
             };
             var ti = Array.IndexOf(Args, "--template");
             sample.Template = ti >= 0 && ti + 1 < Args.Length ? Args[ti + 1] : "Classic";
-            sample.PayLink = "https://pay.example.com/invoice/INV-2026-003?amount=1129.05";
             sample.IncludeTimesheet = true; sample.Timesheet = InvoiceService.TimesheetLines(sampleSessions);
             if (Args.Contains("--payments")) { sample.Payments.Add(new Payment { Amount = 300m, DateUtc = DateTime.UtcNow.AddDays(-5) }); sample.LateFeeAmount = 25m; }
             if (Args.Contains("--quote"))
             {
-                sample.Kind = "Quote"; sample.Number = "QUO-2026-004"; sample.Status = "Accepted"; sample.PayLink = ""; sample.IncludeTimesheet = false; sample.Timesheet.Clear();
+                sample.Kind = "Quote"; sample.Number = "QUO-2026-004"; sample.Status = "Accepted"; sample.IncludeTimesheet = false; sample.Timesheet.Clear();
                 sample.Lines = new() { new InvoiceLine { Description = "Flat fee item", Hours = 1, Rate = 2400, Amount = 2400, Kind = "Custom" }, new InvoiceLine { Description = "Hourly item", Hours = 2, Rate = 150, Amount = 300, Kind = "Custom" } };
             }
             if (Args.Contains("--taxes")) sample.Taxes = new() { new TaxLine { Label = "GST", Percent = 5 }, new TaxLine { Label = "PST", Percent = 7 } };
             if (Args.Contains("--reverse-charge")) { sample.ReverseCharge = true; sample.ClientTaxId = "DE123456789"; }
             InvoiceService.ApplyTotals(sample);
+            if (sample.Kind != "Quote") sample.PayLink = $"https://pay.example.com/invoice/INV-2026-003?amount={sample.Total.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
             InvoiceService.WritePdf(sample, Args[Array.IndexOf(Args, "--sample-pdf") + 1]);
             Shutdown(); return;
         }
