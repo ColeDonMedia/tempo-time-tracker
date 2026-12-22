@@ -64,10 +64,10 @@ public class ClientsPage : PageBase
         DateTime a = default, b = default; var sections = new List<Statement>();
         if (!Dialogs.Show("Client statement (PDF)", body, "Save PDF…", () =>
         {
-            if (!Ui.TryDate(from.Text, out a) || !Ui.TryDate(to.Text, out b)) { Dialogs.SetError(err, "Date should look like 2026-11-30."); return false; }
-            if (b < a) { Dialogs.SetError(err, "The end date is before the start date."); return false; }
+            if (!Ui.TryDate(from.Text, out a) || !Ui.TryDate(to.Text, out b)) { Dialogs.SetError(err, "Date should look like 2026-11-30.", Ui.TryDate(from.Text, out _) ? to : from); return false; }
+            if (b < a) { Dialogs.SetError(err, "The end date is before the start date.", to); return false; }
             sections = Statements.For(c, a, b, State.Data);
-            if (sections.Count == 0) { Dialogs.SetError(err, "There are no invoices or payments for this client in these dates."); return false; }
+            if (sections.Count == 0) { Dialogs.SetError(err, "There are no invoices or payments for this client in these dates.", from); return false; }
             return true;
         }, 480)) return;
         var dlg = new Microsoft.Win32.SaveFileDialog { Title = Loc.T("Client statement (PDF)"), Filter = "PDF (*.pdf)|*.pdf", DefaultExt = "pdf", FileName = $"statement-{InvoiceService.SafeName(c.Name)}-{b:yyyy-MM-dd}.pdf" };
@@ -190,11 +190,11 @@ public class ClientsPage : PageBase
         Client? result = null;
         Dialogs.Show(editing == null ? "New client" : "Edit client", body, editing == null ? "Create client" : "Save changes", () =>
         {
-            if (string.IsNullOrWhiteSpace(name.Text)) { Dialogs.SetError(err, "Add a client name."); return false; }
+            if (string.IsNullOrWhiteSpace(name.Text)) { Dialogs.SetError(err, "Add a client name.", name); return false; }
             decimal? rateV = null, taxV = null; int? termsV = null;
-            if (!string.IsNullOrWhiteSpace(rate.Text)) { if (!Ui.TryDec(rate.Text, out var rr) || rr < 0) { Dialogs.SetError(err, "Enter an hourly rate like 85 or 37.50."); return false; } rateV = Math.Round(rr, 2); }
-            if (!string.IsNullOrWhiteSpace(tax.Text)) { if (!Ui.TryDec(tax.Text, out var tt) || tt is < 0 or > 100) { Dialogs.SetError(err, "Tax % should be between 0 and 100."); return false; } taxV = tt; }
-            if (!string.IsNullOrWhiteSpace(terms.Text)) { if (!int.TryParse(terms.Text, out var dd) || dd is < 0 or > 365) { Dialogs.SetError(err, "Due days should be a number from 0 to 365."); return false; } termsV = dd; }
+            if (!string.IsNullOrWhiteSpace(rate.Text)) { if (!Ui.TryDec(rate.Text, out var rr) || rr < 0) { Dialogs.SetError(err, "Enter an hourly rate like 85 or 37.50.", rate); return false; } rateV = Math.Round(rr, 2); }
+            if (!string.IsNullOrWhiteSpace(tax.Text)) { if (!Ui.TryDec(tax.Text, out var tt) || tt is < 0 or > 100) { Dialogs.SetError(err, "Tax % should be between 0 and 100.", tax); return false; } taxV = tt; }
+            if (!string.IsNullOrWhiteSpace(terms.Text)) { if (!int.TryParse(terms.Text, out var dd) || dd is < 0 or > 365) { Dialogs.SetError(err, "Due days should be a number from 0 to 365.", terms); return false; } termsV = dd; }
 
             var c = editing ?? new Client();
             var oldEmail = editing?.Email ?? "";

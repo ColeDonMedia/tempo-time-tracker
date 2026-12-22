@@ -289,25 +289,25 @@ public class ProjectsPage : PageBase
 
         Dialogs.Show(editing == null ? "New project" : "Edit project", body, editing == null ? "Create project" : "Save changes", () =>
         {
-            if (string.IsNullOrWhiteSpace(name.Text)) { Dialogs.SetError(err, "Add a project name."); return false; }
-            if (cc.SelectedItem is not Client client || client.Id == "__new") { Dialogs.SetError(err, "Choose or create a client for this project."); return false; }
-            if (!Ui.TryDec(rate.Text, out var r) || r < 0) { Dialogs.SetError(err, "Enter an hourly rate like 85 or 37.50."); return false; }
+            if (string.IsNullOrWhiteSpace(name.Text)) { Dialogs.SetError(err, "Add a project name.", name); return false; }
+            if (cc.SelectedItem is not Client client || client.Id == "__new") { Dialogs.SetError(err, "Choose or create a client for this project.", cc); return false; }
+            if (!Ui.TryDec(rate.Text, out var r) || r < 0) { Dialogs.SetError(err, "Enter an hourly rate like 85 or 37.50.", rate); return false; }
             decimal cr = 0;
-            if (costRate.Text.Trim().Length > 0 && (!Ui.TryDec(costRate.Text, out cr) || cr < 0)) { Dialogs.SetError(err, "Enter a cost per hour like 40 or 22.50."); return false; }
+            if (costRate.Text.Trim().Length > 0 && (!Ui.TryDec(costRate.Text, out cr) || cr < 0)) { Dialogs.SetError(err, "Enter a cost per hour like 40 or 22.50.", costRate); return false; }
             var type = TypeKey((string)bt.SelectedItem);
             decimal bval = 0;
-            if (type != "None" && (!Ui.TryDec(bv.Text, out bval) || bval <= 0)) { Dialogs.SetError(err, "Enter a budget like 40 or 1500."); return false; }
+            if (type != "None" && (!Ui.TryDec(bv.Text, out bval) || bval <= 0)) { Dialogs.SetError(err, "Enter a budget like 40 or 1500.", bv); return false; }
 
             DateTime? dueV = null;
-            if (due.Text.Trim().Length > 0) { if (!Ui.TryDate(due.Text, out var dueD)) { Dialogs.SetError(err, "Date should look like 2026-11-30."); return false; } dueV = dueD.Date; }
+            if (due.Text.Trim().Length > 0) { if (!Ui.TryDate(due.Text, out var dueD)) { Dialogs.SetError(err, "Date should look like 2026-11-30.", due); return false; } dueV = dueD.Date; }
             var keep = new List<(MilestoneRow Row, string Title, DateTime? Date)>();   // applied only once everything validates
             foreach (var mr in msRows)
             {
                 var title = mr.Title.Text.Trim(); var dtxt = mr.Date.Text.Trim();
                 if (title.Length == 0 && dtxt.Length == 0) continue;            // a blank row is just dropped
-                if (title.Length == 0) { Dialogs.SetError(err, "Give each milestone a title, or remove it."); return false; }
+                if (title.Length == 0) { Dialogs.SetError(err, "Give each milestone a title, or remove it.", mr.Title); return false; }
                 DateTime? md = null;
-                if (dtxt.Length > 0) { if (!Ui.TryDate(dtxt, out var mdd)) { Dialogs.SetError(err, "Date should look like 2026-11-30."); return false; } md = mdd.Date; }
+                if (dtxt.Length > 0) { if (!Ui.TryDate(dtxt, out var mdd)) { Dialogs.SetError(err, "Date should look like 2026-11-30.", mr.Date); return false; } md = mdd.Date; }
                 keep.Add((mr, title, md));
             }
 

@@ -826,7 +826,7 @@ public class InvoicesPage : PageBase
 
         Dialogs.Show("Mark as paid", body, "Mark as paid", () =>
         {
-            if (!Ui.TryDate(date.Text, out var dt)) { Dialogs.SetError(err, "Date should look like 2026-11-30."); return false; }
+            if (!Ui.TryDate(date.Text, out var dt)) { Dialogs.SetError(err, "Date should look like 2026-11-30.", date); return false; }
             InvoiceService.MarkPaid(inv, State.ToUtc(dt.Date.AddHours(12)), PaymentMethods.All[Math.Max(0, method.SelectedIndex)], note.Text.Trim());
             State.Notify();
             State.Toast(IntegrationsUi.OpenInSquareAccount(inv)
@@ -910,8 +910,8 @@ public class InvoicesPage : PageBase
 
         Dialogs.Show("Record payment", body, "Record payment", () =>
         {
-            if (!Ui.TryDec(amount.Text, out var a) || a <= 0) { Dialogs.SetError(err, "Enter an amount greater than zero."); return false; }
-            if (!Ui.TryDate(date.Text, out var dt)) { Dialogs.SetError(err, "Date should look like 2026-11-30."); return false; }
+            if (!Ui.TryDec(amount.Text, out var a) || a <= 0) { Dialogs.SetError(err, "Enter an amount greater than zero.", amount); return false; }
+            if (!Ui.TryDate(date.Text, out var dt)) { Dialogs.SetError(err, "Date should look like 2026-11-30.", date); return false; }
             InvoiceService.RecordPayment(inv, a, State.ToUtc(dt.Date.AddHours(12)), PaymentMethods.All[Math.Max(0, method.SelectedIndex)], note.Text.Trim());
             State.Notify(); State.Toast("Payment recorded");
             return true;
@@ -942,7 +942,9 @@ public class InvoicesPage : PageBase
     /// <summary>Opens on the newest payment. Selected by position: two payments can read the same.</summary>
     internal static ComboBox ReceiptPicker(Invoice inv, List<Payment> payments)
     {
-        var pick = Ui.Combo(payments.Select(p => InvoiceService.PaymentLine(inv, p)).ToList());
+        var lines = payments.Select(p => InvoiceService.PaymentLine(inv, p)).ToList();
+        var labels = lines.Select((line, i) => lines.Count(x => x == line) == 1 ? line : $"{line}  ({lines.Take(i + 1).Count(x => x == line)})").ToList();
+        var pick = Ui.Combo(labels);
         pick.SelectedIndex = payments.Count - 1;
         return pick;
     }
@@ -1149,10 +1151,10 @@ public class InvoicesPage : PageBase
 
         Dialogs.Show(editing == null ? "New recurring invoice" : "Edit recurring invoice", body, "Save changes", () =>
         {
-            if (string.IsNullOrWhiteSpace(name.Text)) { Dialogs.SetError(err, "Add a project name."); return false; }
-            if (!Ui.TryDate(next.Text, out var nd)) { Dialogs.SetError(err, "Date should look like 2026-11-30."); return false; }
-            if (!Ui.TryDec(taxP.Text.Length == 0 ? "0" : taxP.Text, out var tp) || tp is < 0 or > 100) { Dialogs.SetError(err, "Tax % should be between 0 and 100."); return false; }
-            if (!int.TryParse(due.Text.Length == 0 ? "0" : due.Text, out var dd) || dd is < 0 or > 365) { Dialogs.SetError(err, "Due days should be a number from 0 to 365."); return false; }
+            if (string.IsNullOrWhiteSpace(name.Text)) { Dialogs.SetError(err, "Add a project name.", name); return false; }
+            if (!Ui.TryDate(next.Text, out var nd)) { Dialogs.SetError(err, "Date should look like 2026-11-30.", next); return false; }
+            if (!Ui.TryDec(taxP.Text.Length == 0 ? "0" : taxP.Text, out var tp) || tp is < 0 or > 100) { Dialogs.SetError(err, "Tax % should be between 0 and 100.", taxP); return false; }
+            if (!int.TryParse(due.Text.Length == 0 ? "0" : due.Text, out var dd) || dd is < 0 or > 365) { Dialogs.SetError(err, "Due days should be a number from 0 to 365.", due); return false; }
             var real = lines.Where(l => !string.IsNullOrWhiteSpace(l.Description) || l.Amount != 0).ToList();
             if (real.Count == 0) { Dialogs.SetError(err, "Add at least one line item."); return false; }
             var r = editing ?? new RecurringInvoice();

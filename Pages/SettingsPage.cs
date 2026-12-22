@@ -450,7 +450,7 @@ public class SettingsPage : PageBase
         var err = Dialogs.ErrorLabel(); body.Children.Add(err);
         Dialogs.Show("Add calendar", body, "Add calendar", () =>
         {
-            if (CalendarFeeds.Normalize(url.Text) is not string u) { Dialogs.SetError(err, "Paste an address that starts with https:// or webcal://."); return false; }
+            if (CalendarFeeds.Normalize(url.Text) is not string u) { Dialogs.SetError(err, "Paste an address that starts with https:// or webcal://.", url); return false; }
             State.Data.Settings.CalendarFeeds.Add(new CalendarFeed { Name = string.IsNullOrWhiteSpace(name.Text) ? Loc.T("Calendar") : name.Text.Trim(), Url = u });
             State.Save();
             MainWindow.Instance.RefreshCalendars(true);

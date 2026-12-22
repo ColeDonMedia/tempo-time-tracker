@@ -120,6 +120,15 @@ public static class UiTest
                 var when = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
                 foreach (var at in new[] { when.AddDays(-9), when, when }) twice.Payments.Add(new Payment { DateUtc = at, Amount = 50m, Method = "Cash" });
                 Check("receipt picker: the newest payment is preselected even when two read the same", InvoicesPage.ReceiptPicker(twice, Statements.PaymentsOf(twice)).SelectedIndex == 2);
+                var labels = InvoicesPage.ReceiptPicker(twice, Statements.PaymentsOf(twice)).Items.Cast<string>().ToList();
+                Check("receipt picker: two payments that read the same are told apart", labels.Distinct().Count() == 3 && !labels[0].Contains('('), string.Join(" | ", labels));
+                var first = Ui.Input("", ""); var bad = Ui.Input("31/31", "");
+                var form = new StackPanel(); form.Children.Add(first); form.Children.Add(bad);
+                var host = new Window { Content = form, Left = -6000, Top = 0, Width = 300, Height = 200, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual };
+                host.Show(); first.Focus();
+                Dialogs.SetError(Dialogs.ErrorLabel(), "Date should look like 2026-11-30.", bad);
+                Check("dialog error: the cursor moves to the field to fix, with its text selected", System.Windows.Input.FocusManager.GetFocusedElement(host) == bad && bad.SelectedText == "31/31");
+                host.Close();
             }
             Dialogs.CaptureDir = null;
 

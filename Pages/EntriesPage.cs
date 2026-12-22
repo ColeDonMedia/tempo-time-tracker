@@ -275,13 +275,13 @@ public class EntriesPage : PageBase
 
         Dialogs.Show(editing == null ? "Add time entry" : "Edit time entry", body, editing == null ? "Add entry" : "Save changes", () =>
         {
-            if (pc.SelectedItem is not Project p) { Dialogs.SetError(err, "Choose a project."); return false; }
-            if (!Ui.TryDate(date.Text, out var dt)) { Dialogs.SetError(err, "Date should look like 2026-11-30."); return false; }
+            if (pc.SelectedItem is not Project p) { Dialogs.SetError(err, "Choose a project.", pc); return false; }
+            if (!Ui.TryDate(date.Text, out var dt)) { Dialogs.SetError(err, "Date should look like 2026-11-30.", date); return false; }
             if (!DateTime.TryParse(time.Text.Trim(), CultureInfo.CurrentCulture, DateTimeStyles.None, out var tm) &&
                 !DateTime.TryParse(time.Text.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.None, out tm))
-            { Dialogs.SetError(err, "Start time should look like 9:30 AM or 14:05."); return false; }
-            if (!TryDuration(dur.Text, out var ms) || ms <= 0) { Dialogs.SetError(err, "Duration should look like 1:30 (h:mm) or 1.5 (hours)."); return false; }
-            if (!Ui.TryDec(rate.Text, out var r) || r < 0) { Dialogs.SetError(err, "Enter an hourly rate like 85 or 37.50."); return false; }
+            { Dialogs.SetError(err, "Start time should look like 9:30 AM or 14:05.", time); return false; }
+            if (!TryDuration(dur.Text, out var ms) || ms <= 0) { Dialogs.SetError(err, "Duration should look like 1:30 (h:mm) or 1.5 (hours).", dur); return false; }
+            if (!Ui.TryDec(rate.Text, out var r) || r < 0) { Dialogs.SetError(err, "Enter an hourly rate like 85 or 37.50.", rate); return false; }
 
             var startUtc = State.ToUtc(dt.Date + tm.TimeOfDay);
             var s = editing ?? new Session();

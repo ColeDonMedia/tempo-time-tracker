@@ -150,12 +150,12 @@ public static class IntegrationsUi
         var ok = Dialogs.Show(Loc.F("Connect {0}", s.Name), body, "Save and test", () =>
         {
             var key = pwd.Password.Trim();
-            if (key.Length < 8 || key.Any(char.IsWhiteSpace)) { Dialogs.SetError(err, "That doesn't look like a key. Paste it exactly as the site shows it."); return false; }
-            if (s.Id == IntegrationClient.Stripe && !key.StartsWith("rk_", StringComparison.Ordinal)) { Dialogs.SetError(err, "Use a restricted key (it starts with rk_) with read access only, not your secret key."); return false; }
+            if (key.Length < 8 || key.Any(char.IsWhiteSpace)) { Dialogs.SetError(err, "That doesn't look like a key. Paste it exactly as the site shows it.", pwd); return false; }
+            if (s.Id == IntegrationClient.Stripe && !key.StartsWith("rk_", StringComparison.Ordinal)) { Dialogs.SetError(err, "Use a restricted key (it starts with rk_) with read access only, not your secret key.", pwd); return false; }
             if (s.Id == IntegrationClient.Jira)
             {
-                if (WorkItems.NormalizeJiraSite(site!.Text) is not string norm) { Dialogs.SetError(err, "Enter your Jira site, like yourteam.atlassian.net."); return false; }
-                if (!email!.Text.Contains('@')) { Dialogs.SetError(err, "Enter the email you sign in to Jira with."); return false; }
+                if (WorkItems.NormalizeJiraSite(site!.Text) is not string norm) { Dialogs.SetError(err, "Enter your Jira site, like yourteam.atlassian.net.", site); return false; }
+                if (!email!.Text.Contains('@')) { Dialogs.SetError(err, "Enter the email you sign in to Jira with.", email); return false; }
                 SecretStore.Set(State.Dir, IntegrationClient.JiraSite, norm);
                 SecretStore.Set(State.Dir, IntegrationClient.JiraEmail, email.Text.Trim());
             }

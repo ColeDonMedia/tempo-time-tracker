@@ -58,7 +58,7 @@ public static class EntryDialogs
         var err = Dialogs.ErrorLabel(); body.Children.Add(err);
         Dialogs.Show("Import time", body, "Import", () =>
         {
-            if (!Ui.TryDec(rate.Text, out var r) || r < 0) { Dialogs.SetError(err, "Enter an hourly rate like 85 or 37.50."); return false; }
+            if (!Ui.TryDec(rate.Text, out var r) || r < 0) { Dialogs.SetError(err, "Enter an hourly rate like 85 or 37.50.", rate); return false; }
             var res = CsvImport.Apply(rows, r);
             State.Toast(Loc.F("Imported {0} entries ({1} already there, {2} new projects).", res.Added, res.Duplicates, res.NewProjects));
             return true;
@@ -126,8 +126,8 @@ public static class EntryDialogs
         var err = Dialogs.ErrorLabel(); body.Children.Add(err);
         Dialogs.Show("Import calendar events", body, "Import", () =>
         {
-            if (pc.SelectedItem is not Project p) { Dialogs.SetError(err, "Choose a project."); return false; }
-            if (ticked.Count == 0) { Dialogs.SetError(err, "Tick at least one event."); return false; }
+            if (pc.SelectedItem is not Project p) { Dialogs.SetError(err, "Choose a project.", pc); return false; }
+            if (ticked.Count == 0) { Dialogs.SetError(err, "Tick at least one event.", search); return false; }
             var (added, dup) = IcsImport.Apply(ticked.OrderBy(e => e.StartUtc), p);
             State.Toast(Loc.F("Imported {0} entries ({1} already there).", added, dup));
             return true;
@@ -163,10 +163,10 @@ public static class EntryDialogs
         Dialogs.Show("Split entry", body, "Split", () =>
         {
             if (!DateTime.TryParse(at.Text.Trim(), CultureInfo.CurrentCulture, DateTimeStyles.None, out var t) && !DateTime.TryParse(at.Text.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.None, out t))
-            { Dialogs.SetError(err, "Start time should look like 9:30 AM or 14:05."); return false; }
+            { Dialogs.SetError(err, "Start time should look like 9:30 AM or 14:05.", at); return false; }
             var local = ls.Date + t.TimeOfDay;
             if (local < ls) local = local.AddDays(1);   // entries that cross midnight
-            if (EntryTools.Split(s, State.ToUtc(local)) == null) { Dialogs.SetError(err, Loc.F("Pick a time between {0} and {1}.", Fmt.Time(ls), Fmt.Time(le))); return false; }
+            if (EntryTools.Split(s, State.ToUtc(local)) == null) { Dialogs.SetError(err, Loc.F("Pick a time between {0} and {1}.", Fmt.Time(ls), Fmt.Time(le)), at); return false; }
             State.Toast("Entry split in two");
             return true;
         }, 440);
@@ -198,7 +198,7 @@ public static class EntryDialogs
         Dialogs.Show("Add tag", body, "Add tag", () =>
         {
             var t = tag.Text.Trim().TrimEnd(',');
-            if (t.Length == 0 || t.Contains(',')) { Dialogs.SetError(err, "Type one tag."); return false; }
+            if (t.Length == 0 || t.Contains(',')) { Dialogs.SetError(err, "Type one tag.", tag); return false; }
             State.Toast(Loc.F("{0} entries updated", EntryTools.BulkEdit(items, null, null, t)));
             return true;
         }, 420);

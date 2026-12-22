@@ -167,9 +167,9 @@ public static class ExpensesView
 
         Dialogs.Show(editing == null ? "Add expense" : "Edit expense", body, editing == null ? "Add expense" : "Save changes", () =>
         {
-            if (pc.SelectedItem is not Project p) { Dialogs.SetError(err, "Choose a project."); return false; }
-            if (!Ui.TryDate(date.Text, out var dt)) { Dialogs.SetError(err, "Date should look like 2026-11-30."); return false; }
-            if (!Ui.TryDec(amount.Text, out var a) || a <= 0) { Dialogs.SetError(err, "Enter an amount like 24.50."); return false; }
+            if (pc.SelectedItem is not Project p) { Dialogs.SetError(err, "Choose a project.", pc); return false; }
+            if (!Ui.TryDate(date.Text, out var dt)) { Dialogs.SetError(err, "Date should look like 2026-11-30.", date); return false; }
+            if (!Ui.TryDec(amount.Text, out var a) || a <= 0) { Dialogs.SetError(err, "Enter an amount like 24.50.", amount); return false; }
             var e = editing ?? new Expense();
             e.ProjectId = p.Id; e.Description = desc.Text.Trim(); e.Date = dt.Date; e.Amount = Math.Round(a, 2);
             e.Billable = bill.IsChecked == true; e.ReceiptPath = receipt;

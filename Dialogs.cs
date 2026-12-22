@@ -70,8 +70,12 @@ public static class Dialogs
         return t;
     }
 
-    public static void SetError(TextBlock t, string? msg)
+    public static void SetError(TextBlock t, string? msg, UIElement? field = null)
     {
         t.Text = Loc.T(msg ?? ""); t.Visibility = string.IsNullOrEmpty(msg) ? Visibility.Collapsed : Visibility.Visible;
+        if (field == null) return;
+        field.Focus();   // the keyboard goes to what needs fixing, ready to be typed over
+        (field as TextBox)?.SelectAll();
+        (field as PasswordBox)?.SelectAll();
     }
 }
