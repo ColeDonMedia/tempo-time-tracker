@@ -10,6 +10,8 @@ public static partial class SelfTest
         try
         {
             CsvExportTests();
+            Check("expenses export: an empty filter result says how to get something to export", ExpensesView.NothingToExport(true).Contains("Choose another project or status"));
+            Check("expenses export: with no expenses at all there is nothing to export yet", ExpensesView.NothingToExport(false) == "There is nothing to export yet.");
             DepositTests();
             LateFeeTests();
             UblTests();

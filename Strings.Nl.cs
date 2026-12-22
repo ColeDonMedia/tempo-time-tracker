@@ -1134,6 +1134,7 @@ public static partial class Loc
         "Save these invoices as a spreadsheet file for your accountant|Sla deze facturen op als spreadsheetbestand voor uw boekhouder",
         "Save every line of these invoices as a spreadsheet file|Sla elke regel van deze facturen op als spreadsheetbestand",
         "There is nothing to export yet.|Er valt nog niets te exporteren.",
+        "No expenses match these filters. Choose another project or status to export.|Geen uitgaven voldoen aan deze filters. Kies een ander project of een andere status om te exporteren.",
         "Exported {0} rows|{0} rijen geëxporteerd",
         "DEPOSIT REQUESTED (OPTIONAL)|AANBETALING GEVRAAGD (OPTIONEEL)",
         "500 or 25%|500 of 25%",

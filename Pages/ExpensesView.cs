@@ -60,9 +60,14 @@ public static class ExpensesView
         return list.OrderByDescending(e => e.Date).ToList();
     }
 
+    /// <summary>Why the export has no rows, with the way out when it is the pickers hiding them.</summary>
+    internal static string NothingToExport(bool anyExpenses) => anyExpenses
+        ? "No expenses match these filters. Choose another project or status to export."
+        : "There is nothing to export yet.";
+
     static void ExportCsv(List<Expense> rows)
     {
-        if (rows.Count == 0) { State.Toast("There is nothing to export yet.", true); return; }
+        if (rows.Count == 0) { State.Toast(NothingToExport(State.Data.Expenses.Count > 0), true); return; }
         var dlg = new SaveFileDialog { Title = Loc.T("Export CSV"), Filter = Loc.T("CSV file") + " (*.csv)|*.csv", DefaultExt = "csv", FileName = $"tempo-expenses-{DateTime.Now:yyyy-MM-dd}.csv" };
         if (dlg.ShowDialog() != true) return;
         try

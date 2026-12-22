@@ -1134,6 +1134,7 @@ public static partial class Loc
         "Save these invoices as a spreadsheet file for your accountant|Bu faturaları muhasebecinize yönelik bir elektronik tablo dosyası olarak kaydedin",
         "Save every line of these invoices as a spreadsheet file|Bu faturaların her satırını elektronik tablo dosyası olarak kaydedin",
         "There is nothing to export yet.|Henüz dışa aktarılacak bir şey yok.",
+        "No expenses match these filters. Choose another project or status to export.|Bu filtrelere uyan gider yok. Dışa aktarmak için başka bir proje veya durum seçin.",
         "Exported {0} rows|{0} satır dışa aktarıldı",
         "DEPOSIT REQUESTED (OPTIONAL)|İSTENEN ÖN ÖDEME (İSTEĞE BAĞLI)",
         "500 or 25%|500 veya 25%",

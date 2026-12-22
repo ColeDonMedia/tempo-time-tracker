@@ -1134,6 +1134,7 @@ public static partial class Loc
         "Save these invoices as a spreadsheet file for your accountant|Zapisz te faktury jako arkusz kalkulacyjny dla księgowego",
         "Save every line of these invoices as a spreadsheet file|Zapisz każdą pozycję tych faktur jako arkusz kalkulacyjny",
         "There is nothing to export yet.|Nie ma jeszcze nic do wyeksportowania.",
+        "No expenses match these filters. Choose another project or status to export.|Żadne wydatki nie pasują do tych filtrów. Wybierz inny projekt lub status, aby wyeksportować.",
         "Exported {0} rows|Wyeksportowane wiersze: {0}",
         "DEPOSIT REQUESTED (OPTIONAL)|ŻĄDANA ZALICZKA (OPCJONALNIE)",
         "500 or 25%|500 lub 25%",

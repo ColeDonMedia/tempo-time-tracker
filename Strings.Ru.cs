@@ -1134,6 +1134,7 @@ public static partial class Loc
         "Save these invoices as a spreadsheet file for your accountant|Сохранить эти счета в виде файла электронной таблицы для вашего бухгалтера",
         "Save every line of these invoices as a spreadsheet file|Сохранить каждую строку этих счетов в виде файла электронной таблицы",
         "There is nothing to export yet.|Пока нечего экспортировать.",
+        "No expenses match these filters. Choose another project or status to export.|Нет расходов, подходящих под эти фильтры. Для экспорта выберите другой проект или статус.",
         "Exported {0} rows|Экспортировано строк: {0}",
         "DEPOSIT REQUESTED (OPTIONAL)|ЗАПРАШИВАЕМЫЙ АВАНС (НЕОБЯЗАТЕЛЬНО)",
         "500 or 25%|500 или 25%",
