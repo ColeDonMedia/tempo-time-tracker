@@ -144,6 +144,8 @@ public static class UiTest
                 var labelRight = label.TransformToAncestor(pick).Transform(new Point(label.ActualWidth, 0)).X;
                 var arrowLeft = arrow.TransformToAncestor(pick).Transform(new Point(0, 0)).X;
                 Check("mini timer: a long project name stops short of the drop-down arrow and ends in an ellipsis", labelRight <= arrowLeft && label.TextTrimming == TextTrimming.CharacterEllipsis, $"{labelRight} vs {arrowLeft}");
+                var silent = Unnamed(mini);
+                Check("mini timer: every control has a name a screen reader can read", silent.Count == 0, string.Join(", ", silent));
                 mini.Shutdown();
                 foreach (var n in names) n.Project.Name = n.Name;
             }

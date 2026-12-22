@@ -129,6 +129,7 @@ public sealed class MiniWindow : Window
         shown.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding());
         shown.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
         combo.ItemTemplate = new DataTemplate { VisualTree = shown };
+        System.Windows.Automation.AutomationProperties.SetName(combo, Loc.T("Project"));
         combo.Height = 30;
         combo.VerticalContentAlignment = VerticalAlignment.Center;
         combo.IsEnabled = projects.Count > 0;
