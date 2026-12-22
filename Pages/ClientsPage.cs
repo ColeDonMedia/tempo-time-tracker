@@ -47,6 +47,37 @@ public class ClientsPage : PageBase
         return g;
     }
 
+    /// <summary>Asks for a date range and saves what the client was invoiced, paid and still owes as a PDF.</summary>
+    static void StatementDialog(Client c)
+    {
+        var from = Ui.Input(new DateTime(State.TodayLocal.Year, 1, 1).ToString("yyyy-MM-dd"), "yyyy-mm-dd");
+        var to = Ui.Input(State.TodayLocal.ToString("yyyy-MM-dd"), "yyyy-mm-dd");
+        var err = Dialogs.ErrorLabel();
+        var two = new Grid();
+        two.ColumnDefinitions.Add(new ColumnDefinition()); two.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) }); two.ColumnDefinitions.Add(new ColumnDefinition());
+        var f1 = Ui.Field("FROM DATE", from); var f2 = Ui.Field("TO DATE", to); Grid.SetColumn(f2, 2);
+        two.Children.Add(f1); two.Children.Add(f2);
+        var body = new StackPanel();
+        body.Children.Add(Ui.Text("Lists the invoices and payments in these dates, what is still owed, and how overdue it is.", 13, "MutedBrush", wrap: true).WithMargin(0, 0, 0, 12));
+        body.Children.Add(two);
+        body.Children.Add(err);
+        DateTime a = default, b = default; var sections = new List<Statement>();
+        if (!Dialogs.Show("Client statement (PDF)", body, "Save PDF…", () =>
+        {
+            if (!Ui.TryDate(from.Text, out a) || !Ui.TryDate(to.Text, out b)) { Dialogs.SetError(err, "Date should look like 2026-11-30."); return false; }
+            if (b < a) { Dialogs.SetError(err, "The end date is before the start date."); return false; }
+            sections = Statements.For(c, a, b, State.Data);
+            if (sections.Count == 0) { Dialogs.SetError(err, "There are no invoices or payments for this client in these dates."); return false; }
+            return true;
+        }, 480)) return;
+        var dlg = new Microsoft.Win32.SaveFileDialog { Title = Loc.T("Client statement (PDF)"), Filter = "PDF (*.pdf)|*.pdf", DefaultExt = "pdf", FileName = $"statement-{InvoiceService.SafeName(c.Name)}-{b:yyyy-MM-dd}.pdf" };
+        if (dlg.ShowDialog() != true) return;
+        // written in the language of the newest invoice to this client
+        var lang = State.Data.Invoices.Where(i => i.ClientId == c.Id).OrderByDescending(i => i.IssuedUtc).FirstOrDefault()?.Language ?? Loc.Current;
+        try { Statements.WritePdf(c, sections, a, b, lang, dlg.FileName); State.Toast("Statement saved"); }
+        catch (Exception ex) { State.Toast(ex.Message, true); }
+    }
+
     Border Card(Client c)
     {
         var d = State.Data;
@@ -76,6 +107,7 @@ public class ClientsPage : PageBase
         }
         else
             actions.Children.Add(Ui.Btn("Restore", () => { ClientTools.SetArchived(c, false); State.Notify(); }, "GlassButton", Icons.Archive).WithMargin(0, 0, 8, 6));
+        actions.Children.Add(Ui.IconBtn(Icons.Receipt, "Client statement (PDF)", () => StatementDialog(c)).WithMargin(0, 0, 2, 6));
         actions.Children.Add(Ui.IconBtn(Icons.Trash, "Delete client", () => Delete(c), true).WithMargin(0, 0, 2, 6));
         var icons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
         foreach (var ch in actions.Children.OfType<Button>().ToList())

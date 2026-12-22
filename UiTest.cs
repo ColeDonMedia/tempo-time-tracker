@@ -90,6 +90,9 @@ public static class UiTest
                     }
                 }
             }
+            Loc.Set("de"); State.Data.Settings.Language = "de"; win.RefreshLanguage(); win.UpdateLayout();
+            var sideNames = Walk(win).OfType<Button>().Select(System.Windows.Automation.AutomationProperties.GetName).ToList();
+            Check("sidebar: the mini timer and pin buttons follow a language switch", sideNames.Contains(Loc.T("Mini timer (Ctrl+M)")) && sideNames.Contains(Loc.T("Keep on top")), string.Join(" | ", sideNames.Take(8)));
             Loc.Set("en"); State.Data.Settings.Language = "en"; win.RefreshLanguage();
             EntriesPage.SetTab("Entries"); InvoicesPage.SetTab("Invoices");
 

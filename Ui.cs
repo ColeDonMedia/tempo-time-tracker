@@ -31,6 +31,7 @@ public static class Icons
     public const string Pin = "M9,3 H15 L14.5,9 L18,13 H6 L9.5,9 Z M12,13 V21";
     public const string Users = "M9,11 A3.5,3.5 0 1 0 9,4 A3.5,3.5 0 1 0 9,11 M2.5,20 V18 A4,4 0 0 1 6.5,14 H11.5 A4,4 0 0 1 15.5,18 V20 M16,4.3 A3.5,3.5 0 0 1 16,10.7 M18.5,14.2 A4,4 0 0 1 21.5,18 V20";
     public const string Chart = "M4,20 V10 M10,20 V4 M16,20 V13 M22,20 H2";
+    public const string Duplicate = "M9,9 H20 V20 H9 Z M15,9 V4 H4 V15 H9 M14.5,12 V17 M12,14.5 H17";
     public const string Receipt = "M6,3 H18 V21 L15,19 L12,21 L9,19 L6,21 Z M9,8 H15 M9,12 H15";
     public const string Calendar = "M4,6 H20 V20 H4 Z M4,10 H20 M8,3 V7 M16,3 V7";
     public const string Search = "M10.5,17 A6.5,6.5 0 1 0 10.5,4 A6.5,6.5 0 1 0 10.5,17 M15.5,15.5 L20,20";
@@ -204,7 +205,9 @@ public static class Ui
         var left = new StackPanel();
         var h = Text(Loc.T(title), 30, "TextBrush", FontWeights.SemiBold);
         left.Children.Add(h);
-        left.Children.Add(Text(Loc.T(subtitle), 14, "MutedBrush").WithMargin(0, 4, 0, 0));
+        var sub = Text(Loc.T(subtitle), 14, "MutedBrush");
+        sub.TextWrapping = TextWrapping.Wrap;
+        left.Children.Add(sub.WithMargin(0, 4, 0, 0));
         g.Children.Add(left);
         var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         foreach (var a in actions) { if (a is FrameworkElement fe) fe.Margin = new Thickness(10, 0, 0, 0); right.Children.Add(a); }

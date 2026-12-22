@@ -603,6 +603,7 @@ public class InvoicesPage : PageBase
         var exp = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
         exp.Children.Add(Ui.Btn("Export CSV", () => ExportCsv(all, false), "GhostButton", Icons.Download, "Save these invoices as a spreadsheet file for your accountant").WithMargin(0, 0, 6, 0));
         exp.Children.Add(Ui.Btn("Export line items", () => ExportCsv(all, true), "GhostButton", Icons.Download, "Save every line of these invoices as a spreadsheet file"));
+        if (!IsQuote) { var pay = Ui.Btn("Export payments", () => ExportPayments(all), "GhostButton", Icons.Download, "Save the money received on these invoices as a spreadsheet file"); pay.Margin = new Thickness(6, 0, 0, 0); exp.Children.Add(pay); }
         sp.Children.Add(exp);
         Grid.SetIsSharedSizeScope(sp, true);
         foreach (var inv in all) sp.Children.Add(HistoryRow(inv));
@@ -700,6 +701,9 @@ public class InvoicesPage : PageBase
             acts.Children.Add(Ui.IconBtn(Icons.Doc, "Open PDF", () => { if (!SafeOpen.Open(inv.FilePath, null, ".pdf")) State.Toast("That file couldn't be read.", true); }));
         acts.Children.Add(Ui.IconBtn(Icons.Download, "Re-export PDF", () => ReExport(inv)));
         if (inv.Kind == "Invoice") acts.Children.Add(Ui.IconBtn(Icons.Code, "Export e-invoice (UBL XML)", () => ExportUbl(inv)));
+        if (inv.Kind == "Invoice" && inv.Status != "Void" && Statements.PaymentsOf(inv).Count > 0)
+            acts.Children.Add(Ui.IconBtn(Icons.Receipt, "Payment receipt (PDF)", () => Receipt(inv)));
+        acts.Children.Add(Ui.IconBtn(Icons.Duplicate, inv.Kind == "Quote" ? "Duplicate quote" : "Duplicate invoice", () => Duplicate(inv)));
         if (inv.Status != "Void")
             acts.Children.Add(Ui.IconBtn(Icons.Mail, inv.Kind == "Quote" ? "Email quote" : "Email invoice", () => Email(inv, false)));
 
@@ -918,6 +922,52 @@ public class InvoicesPage : PageBase
             State.Notify();
             MainWindow.Instance.ShowToastAction(Loc.T("Payment removed"), Loc.T("Undo"), () => { removals.UndoAll(); State.Notify(); State.Toast("Restored"); });
         }
+    }
+
+    void ExportPayments(List<Invoice> list)
+    {
+        if (!list.Any(i => i.Status != "Void" && Statements.PaymentsOf(i).Count > 0)) { State.Toast("There is nothing to export yet.", true); return; }
+        var dlg = new SaveFileDialog { Title = Loc.T("Export payments"), Filter = Loc.T("CSV file") + " (*.csv)|*.csv", DefaultExt = "csv", FileName = $"tempo-payments-{DateTime.Now:yyyy-MM-dd}.csv" };
+        if (dlg.ShowDialog() != true) return;
+        try
+        {
+            var csv = InvoiceCsv.Payments(list, null, null);
+            File.WriteAllText(dlg.FileName, csv, new System.Text.UTF8Encoding(true));
+            State.Toast(Loc.F("Exported {0} rows", csv.Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Length - 1));
+        }
+        catch (Exception ex) { State.Toast(ex.Message, true); }
+    }
+
+    /// <summary>Saves a receipt for one payment; asks which one when the invoice has several.</summary>
+    static void Receipt(Invoice inv)
+    {
+        var payments = Statements.PaymentsOf(inv);
+        var pay = payments[^1];
+        if (payments.Count > 1)
+        {
+            var pick = Ui.Combo(payments.Select(p => InvoiceService.PaymentLine(inv, p)).ToList(), InvoiceService.PaymentLine(inv, pay));
+            System.Windows.Automation.AutomationProperties.SetName(pick, Loc.T("Payment"));
+            var body = new StackPanel();
+            body.Children.Add(Ui.Field("PAYMENT", pick));
+            if (!Dialogs.Show("Payment receipt (PDF)", body, "Save PDF…", null, 460)) return;
+            pay = payments[Math.Max(0, pick.SelectedIndex)];
+        }
+        var dlg = new SaveFileDialog { Title = Loc.T("Payment receipt (PDF)"), Filter = "PDF (*.pdf)|*.pdf", DefaultExt = "pdf", FileName = $"receipt-{InvoiceService.SafeName(inv.Number)}.pdf" };
+        if (dlg.ShowDialog() != true) return;
+        try { Statements.WriteReceipt(inv, pay, dlg.FileName); State.Toast("Receipt saved"); }
+        catch (Exception ex) { State.Toast(ex.Message, true); }
+    }
+
+    void Duplicate(Invoice src)
+    {
+        var d = State.Data;
+        var copy = InvoiceService.Duplicate(src, DateTime.UtcNow);
+        d.Invoices.Add(copy);
+        if (copy.Kind == "Quote") d.QuoteCounter = Math.Max(d.QuoteCounter, 1) + 1;
+        else { d.InvoiceCounter = Math.Max(d.InvoiceCounter, 1) + 1; d.InvoiceNumber = State.NextInvoiceNumber(); }
+        State.Notify();
+        if (InvoiceService.OverbilledFee(copy)) State.Toast("This project's fixed fee is now billed more than once. Check the copy before you send it.", true);
+        else State.Toast(Loc.F("{0} created as a copy of {1}", copy.Number, src.Number));
     }
 
     static void ConvertQuote(Invoice quote)

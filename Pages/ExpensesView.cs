@@ -18,6 +18,7 @@ public static class ExpensesView
         var d = State.Data;
         var root = new StackPanel();
         root.Children.Add(Ui.Header("Time entries", "Track out-of-pocket costs for a project, attach the receipt, and bill them on the next invoice.",
+            Ui.Btn("Export CSV", () => ExportCsv(Filtered()), "GlassButton", Icons.Download),
             Ui.Btn("Add expense", () => Edit(null), "PrimaryButton", Icons.Plus)));
         root.Children.Add(tabs());
 
@@ -32,11 +33,7 @@ public static class ExpensesView
         bar.Children.Add(pc); bar.Children.Add(sc);
         root.Children.Add(bar);
 
-        var list = d.Expenses.AsEnumerable();
-        if (projectFilter != "") list = list.Where(e => e.ProjectId == projectFilter);
-        if (status == "Unbilled") list = list.Where(e => e.InvoiceId == null);
-        if (status == "Invoiced") list = list.Where(e => e.InvoiceId != null);
-        var rows = list.OrderByDescending(e => e.Date).ToList();
+        var rows = Filtered();
 
         var card = new StackPanel();
         if (rows.Count == 0)
@@ -51,6 +48,29 @@ public static class ExpensesView
         }
         root.Children.Add(Ui.Card(card, 14));
         return root;
+    }
+
+    /// <summary>The expenses the two pickers are showing, newest first.</summary>
+    static List<Expense> Filtered()
+    {
+        var list = State.Data.Expenses.AsEnumerable();
+        if (projectFilter != "") list = list.Where(e => e.ProjectId == projectFilter);
+        if (status == "Unbilled") list = list.Where(e => e.InvoiceId == null);
+        if (status == "Invoiced") list = list.Where(e => e.InvoiceId != null);
+        return list.OrderByDescending(e => e.Date).ToList();
+    }
+
+    static void ExportCsv(List<Expense> rows)
+    {
+        if (rows.Count == 0) { State.Toast("There is nothing to export yet.", true); return; }
+        var dlg = new SaveFileDialog { Title = Loc.T("Export CSV"), Filter = Loc.T("CSV file") + " (*.csv)|*.csv", DefaultExt = "csv", FileName = $"tempo-expenses-{DateTime.Now:yyyy-MM-dd}.csv" };
+        if (dlg.ShowDialog() != true) return;
+        try
+        {
+            File.WriteAllText(dlg.FileName, InvoiceCsv.Expenses(rows, State.Data, null, null), new System.Text.UTF8Encoding(true));
+            State.Toast(Loc.F("Exported {0} rows", rows.Count));
+        }
+        catch (Exception ex) { State.Toast(ex.Message, true); }
     }
 
     static Border Row(Expense e)

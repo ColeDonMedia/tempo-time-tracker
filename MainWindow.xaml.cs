@@ -59,20 +59,7 @@ public partial class MainWindow : Window
         }
 
         Topmost = State.Data.Settings.MainPinned;
-        var miniBtn = Ui.Btn("Mini timer", ShowMini, "GlassButton", Icons.Mini, "Mini timer (Ctrl+M)");
-        var pinBtn = Ui.Btn("", () => { }, "GlassButton", Icons.Pin, "Keep on top");
-        pinBtn.Padding = new Thickness(11, 9, 11, 9);
-        pinBtn.Margin = new Thickness(8, 0, 0, 0);
-        void PaintPin() => pinBtn.Content = Ui.Icon(Icons.Pin, 16, Topmost ? "AccentBrush" : "MutedBrush");
-        PaintPin();
-        pinBtn.Click += (_, _) => { Topmost = !Topmost; State.Data.Settings.MainPinned = Topmost; State.Save(); PaintPin(); };
-        var viewRow = new Grid { Margin = new Thickness(0, 0, 0, 10) };
-        viewRow.ColumnDefinitions.Add(new ColumnDefinition());
-        viewRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        viewRow.Children.Add(miniBtn);
-        Grid.SetColumn(pinBtn, 1); viewRow.Children.Add(pinBtn);
-        DockPanel.SetDock(viewRow, Dock.Bottom);
-        SidebarDock.Children.Insert(SidebarDock.Children.Count - 1, viewRow);
+        BuildViewRow();
         BuildSearchButton();
         ApplyChrome();
         State.Changed += OnChanged;
@@ -378,6 +365,28 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Re-applies the current language to the whole window without restarting.</summary>
+    Grid? viewRow;
+
+    /// <summary>Mini timer and pin, rebuilt on a language switch so their words follow it.</summary>
+    void BuildViewRow()
+    {
+        if (viewRow != null) SidebarDock.Children.Remove(viewRow);
+        var miniBtn = Ui.Btn("Mini timer", ShowMini, "GlassButton", Icons.Mini, "Mini timer (Ctrl+M)");
+        var pinBtn = Ui.Btn("", () => { }, "GlassButton", Icons.Pin, "Keep on top");
+        pinBtn.Padding = new Thickness(11, 9, 11, 9);
+        pinBtn.Margin = new Thickness(8, 0, 0, 0);
+        void PaintPin() => pinBtn.Content = Ui.Icon(Icons.Pin, 16, Topmost ? "AccentBrush" : "MutedBrush");
+        PaintPin();
+        pinBtn.Click += (_, _) => { Topmost = !Topmost; State.Data.Settings.MainPinned = Topmost; State.Save(); PaintPin(); };
+        viewRow = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+        viewRow.ColumnDefinitions.Add(new ColumnDefinition());
+        viewRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        viewRow.Children.Add(miniBtn);
+        Grid.SetColumn(pinBtn, 1); viewRow.Children.Add(pinBtn);
+        DockPanel.SetDock(viewRow, Dock.Bottom);
+        SidebarDock.Children.Insert(SidebarDock.Children.Count - 1, viewRow);
+    }
+
     void BuildSearchButton()
     {
         if (searchBtn != null) SidebarDock.Children.Remove(searchBtn);
@@ -392,6 +401,7 @@ public partial class MainWindow : Window
     public void RefreshLanguage()
     {
         BuildSearchButton();
+        BuildViewRow();
         ApplyChrome();
         UpdateMini();
         Navigate(currentKey == "" ? "Overview" : currentKey);
