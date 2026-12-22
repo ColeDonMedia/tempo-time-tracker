@@ -89,7 +89,7 @@ public static partial class Loc
         "Project updated|Projekt zaktualizowany",
         "{0} / hr|{0} / godz.",
         "e.g. Brand identity refresh|np. Odświeżenie identyfikacji marki",
-        "e.g. Brightmark|np. Brightmark",
+        "e.g. Acme Co|np. Acme Co",
         "Street, city, postcode|Ulica, miasto, kod pocztowy",
         "PROJECT NAME|NAZWA PROJEKTU",
         "PERSON OR BRAND (BILL TO)|OSOBA LUB MARKA (NABYWCA)",

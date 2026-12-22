@@ -89,7 +89,7 @@ public static partial class Loc
         "Project updated|Proje güncellendi",
         "{0} / hr|{0} / sa",
         "e.g. Brand identity refresh|örn. Marka kimliği yenileme",
-        "e.g. Brightmark|örn. Brightmark",
+        "e.g. Acme Co|örn. Acme Co",
         "Street, city, postcode|Sokak, şehir, posta kodu",
         "PROJECT NAME|PROJE ADI",
         "PERSON OR BRAND (BILL TO)|KİŞİ VEYA MARKA (FATURA EDİLECEK)",
