@@ -58,6 +58,38 @@ public static class InvoiceCsv
         return sb.ToString();
     }
 
+    /// <summary>Money received, one row per payment on invoices that are not void, oldest first; the range is by payment date.</summary>
+    public static string Payments(IEnumerable<Invoice> invoices, DateTime? fromLocal, DateTime? toLocal)
+    {
+        var sb = new StringBuilder();
+        Row(sb, new[] { "Date", "Invoice number", "Client", "Amount", "Currency", "Method", "Reference", "Note" }.Select(Text));
+        var rows = invoices.Where(i => i.Kind == "Invoice" && i.Status != "Void").SelectMany(i => Statements.PaymentsOf(i).Select(p => (Inv: i, Pay: p)))
+            .Where(x => (fromLocal == null || LocalOf(x.Inv, x.Pay.DateUtc).Date >= fromLocal.Value.Date) && (toLocal == null || LocalOf(x.Inv, x.Pay.DateUtc).Date <= toLocal.Value.Date))
+            .OrderBy(x => x.Pay.DateUtc).ThenBy(x => x.Inv.Number, StringComparer.Ordinal);
+        foreach (var (i, p) in rows)
+            Row(sb, new[] { Date(i, p.DateUtc), Text(i.Number), Text(i.ClientName), Num(p.Amount, i.Currency), Text(i.Currency), Text(PaymentMethods.Of(p)), Text(p.Reference), Text(p.Note) });
+        return sb.ToString();
+    }
+
+    /// <summary>Expenses for the accountant, oldest first. Amounts are in the base currency; only the receipt's file name is written, never its path.</summary>
+    public static string Expenses(IEnumerable<Expense> expenses, Workspace d, DateTime? fromLocal, DateTime? toLocal)
+    {
+        var sb = new StringBuilder();
+        Row(sb, new[] { "Date", "Project", "Client", "Description", "Amount", "Currency", "Billable", "Invoice number", "Receipt" }.Select(Text));
+        var cur = d.Settings.CurrencyCode;
+        foreach (var e in expenses.Where(e => (fromLocal == null || e.Date.Date >= fromLocal.Value.Date) && (toLocal == null || e.Date.Date <= toLocal.Value.Date)).OrderBy(e => e.Date))
+        {
+            var p = d.Projects.FirstOrDefault(x => x.Id == e.ProjectId);
+            var client = d.Clients.FirstOrDefault(c => c.Id == p?.ClientId)?.Name ?? p?.Client ?? "";
+            Row(sb, new[]
+            {
+                e.Date.ToString("yyyy-MM-dd", Inv), Text(p?.Name), Text(client), Text(e.Description), Num(e.Amount, cur), Text(cur), e.Billable ? "Yes" : "No",
+                Text(d.Invoices.FirstOrDefault(i => i.Id == e.InvoiceId)?.Number), Text(System.IO.Path.GetFileName(e.ReceiptPath)),
+            });
+        }
+        return sb.ToString();
+    }
+
     static List<Invoice> InRange(IEnumerable<Invoice> invoices, DateTime? from, DateTime? to) =>
         invoices.Where(i => (from == null || LocalOf(i, i.IssuedUtc).Date >= from.Value.Date) && (to == null || LocalOf(i, i.IssuedUtc).Date <= to.Value.Date)).ToList();
 

@@ -44,6 +44,34 @@ public static class InvoiceService
     public static decimal FixedFeeBilled(Project p) =>
         State.Data.Invoices.Where(i => i.ProjectId == p.Id && i.Kind != "Quote" && i.Status != "Void").Sum(i => i.Lines.Where(l => l.Kind == "Fee").Sum(l => l.Amount));
 
+    /// <summary>
+    /// A new, unsent invoice (or quote) with the same client, lines, taxes and terms, dated today. Nothing that happened to the
+    /// original comes along: payments, late fee, send and reminder history, Square, the PDF, and the sessions and expenses it billed.
+    /// </summary>
+    public static Invoice Duplicate(Invoice src, DateTime nowUtc)
+    {
+        var d = State.Data; bool quote = src.Kind == "Quote";
+        InvoiceLine Copy(InvoiceLine l) => new() { Description = l.Description, Hours = l.Hours, Rate = l.Rate, Amount = l.Amount, Kind = l.Kind, Unit = l.Unit };
+        var inv = new Invoice
+        {
+            Kind = src.Kind, Status = quote ? "Sent" : "Issued", Number = quote ? NextQuoteNumber() : State.NextInvoiceNumber(), Language = src.Language,
+            ProjectId = src.ProjectId, ProjectName = src.ProjectName, ClientId = src.ClientId, ClientName = src.ClientName, ClientEmail = src.ClientEmail,
+            ClientAddress = src.ClientAddress, JobSiteAddress = src.JobSiteAddress, PoNumber = src.PoNumber, ClientTaxId = src.ClientTaxId, ReverseCharge = src.ReverseCharge,
+            IssuedUtc = nowUtc, DueUtc = nowUtc + (src.DueUtc - src.IssuedUtc), PeriodFrom = State.TodayLocal, PeriodTo = State.TodayLocal, TimeZoneId = State.Tz.Id,
+            Currency = src.Currency, Lines = src.Lines.Select(Copy).ToList(), TotalHours = src.TotalHours, DiscountPercent = src.DiscountPercent,
+            TaxLabel = src.TaxLabel, TaxPercent = src.TaxPercent, Taxes = src.Taxes.Select(t => new TaxLine { Label = t.Label, Percent = t.Percent }).ToList(),
+            DepositFixed = src.DepositFixed, DepositPercent = src.DepositPercent, Note = src.Note, PaymentInstructions = d.Billing.PaymentInstructions,
+            StudioName = src.StudioName, StudioEmail = src.StudioEmail, StudioAddress = src.StudioAddress, TaxId = src.TaxId, LogoPath = src.LogoPath,
+            Template = src.Template, PayLink = Venmo.DefaultPayLink(d.Settings, src.Currency),
+        };
+        ApplyTotals(inv);
+        return inv;
+    }
+
+    /// <summary>True when this invoice bills a fixed fee and its project has now billed more than the whole fee.</summary>
+    public static bool OverbilledFee(Invoice inv) =>
+        inv.Kind != "Quote" && inv.Lines.Any(l => l.Kind == "Fee") && State.Data.Projects.FirstOrDefault(p => p.Id == inv.ProjectId) is { } p && FixedFeeBilled(p) > p.BudgetValue;
+
     /// <summary>What is left of a project's fixed fee to bill: the fee minus what is billed, never below zero.</summary>
     public static decimal FixedFeeRemaining(Project p) => Math.Max(0m, p.BudgetValue - FixedFeeBilled(p));
 

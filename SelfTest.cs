@@ -228,6 +228,7 @@ public static partial class SelfTest
         PaymentTests();
         GapTests();
         ExportTests();
+        StatementTests();
         AppRuleTests();
     }
 
