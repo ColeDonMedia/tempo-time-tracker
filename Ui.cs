@@ -128,7 +128,7 @@ public static class Ui
     public static StackPanel Field(string label, FrameworkElement ctl, double gap = 14)
     {
         var sp = new StackPanel { Margin = new Thickness(0, 0, 0, gap) };
-        sp.Children.Add(Text(Loc.T(label), 12, "MutedBrush", FontWeights.SemiBold).WithMargin(0, 0, 0, 6));
+        sp.Children.Add(Text(Loc.T(label), 12, "MutedBrush", FontWeights.SemiBold, wrap: true).WithMargin(0, 0, 0, 6));   // long translations wrap instead of being cut off
         sp.Children.Add(ctl);
         System.Windows.Automation.AutomationProperties.SetName(ctl, Loc.T(label));
         return sp;
