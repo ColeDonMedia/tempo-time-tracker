@@ -115,6 +115,12 @@ public static class UiTest
             Dlg("new-entry", () => EntriesPage.EditEntry(null));
             Dlg("split", () => EntryDialogs.Split(State.Data.Sessions.First()));
             Dlg("expense", () => ExpensesView.Edit(null));
+            {
+                var twice = new Invoice { Number = "INV-TWIN", Status = "Issued", Currency = "USD", Language = "en", TimeZoneId = State.Tz.Id };
+                var when = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+                foreach (var at in new[] { when.AddDays(-9), when, when }) twice.Payments.Add(new Payment { DateUtc = at, Amount = 50m, Method = "Cash" });
+                Check("receipt picker: the newest payment is preselected even when two read the same", InvoicesPage.ReceiptPicker(twice, Statements.PaymentsOf(twice)).SelectedIndex == 2);
+            }
             Dialogs.CaptureDir = null;
 
             // with a (fake) GitHub token saved: the task picker button appears and the Settings card shows "Connected".

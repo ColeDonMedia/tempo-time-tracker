@@ -939,13 +939,21 @@ public class InvoicesPage : PageBase
     }
 
     /// <summary>Saves a receipt for one payment; asks which one when the invoice has several.</summary>
+    /// <summary>Opens on the newest payment. Selected by position: two payments can read the same.</summary>
+    internal static ComboBox ReceiptPicker(Invoice inv, List<Payment> payments)
+    {
+        var pick = Ui.Combo(payments.Select(p => InvoiceService.PaymentLine(inv, p)).ToList());
+        pick.SelectedIndex = payments.Count - 1;
+        return pick;
+    }
+
     static void Receipt(Invoice inv)
     {
         var payments = Statements.PaymentsOf(inv);
         var pay = payments[^1];
         if (payments.Count > 1)
         {
-            var pick = Ui.Combo(payments.Select(p => InvoiceService.PaymentLine(inv, p)).ToList(), InvoiceService.PaymentLine(inv, pay));
+            var pick = ReceiptPicker(inv, payments);
             System.Windows.Automation.AutomationProperties.SetName(pick, Loc.T("Payment"));
             var body = new StackPanel();
             body.Children.Add(Ui.Field("PAYMENT", pick));
