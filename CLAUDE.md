@@ -4,7 +4,7 @@ Tempo: Windows time tracker + invoicing. .NET 8 WPF (code-built UI, no XAML page
 # Commands
 - Test (build + self-test): powershell -File scripts/test.ps1
 - Full pre-ship sweep: powershell -File scripts/test.ps1 -Full   (Release build with warnings as errors + single-file publish)
-- Run with sample data: set TEMPO_DATA_DIR to a scratch folder, then Tempo.exe --demo
+- Run with placeholder test data (Debug build): set TEMPO_DATA_DIR to a scratch folder, then Tempo.exe --demo
 - Screenshots: Tempo.exe --shot <dir> --theme Dark|Light --lang en  (needs TEMPO_DATA_DIR)
 - Sample invoice: Tempo.exe --sample-pdf out.pdf [--template Classic|Minimal|Bold] [--payments] [--quote]
 - The test suite is SelfTest.cs (PASS/FAIL lines). Every new rule goes there, written UI-free.

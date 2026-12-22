@@ -241,9 +241,9 @@ These only work when the `TEMPO_DATA_DIR` environment variable points at a scrat
 
 ```powershell
 $env:TEMPO_DATA_DIR = "$env:TEMP\tempo-demo"
-.\Tempo.exe --demo                                       # fictional sample data
+.\Tempo.exe --demo                                       # placeholder test data (Debug builds)
 .\Tempo.exe --demo --shot out --theme Dark --lang de     # render each page, tab, dialog and the mini view to PNG
-.\Tempo.exe --demo --sample-pdf out.pdf --template Bold  # write a sample invoice PDF and exit
+.\Tempo.exe --demo --sample-pdf out.pdf --template Bold  # write a test invoice PDF and exit (Debug builds)
 .\Tempo.exe --selftest out.txt                           # run the self-test suite (PASS/FAIL lines)
 .\Tempo.exe --demo --uitest out.txt                      # drive every page, tab and dialog in every language
 ```
@@ -272,3 +272,7 @@ scripts/                 test and signing scripts
 Tempo has **no third-party dependencies**. The glass UI, the data layer, the PDF writer and the QR encoder are all written in-house on top of .NET and WPF.
 
 Tempo is released under the [MIT License](LICENSE).
+
+---
+
+<p align="center"><sub>Built by Cole at <a href="https://coledonmedia.com">Cole Don Media</a> with Claude Code</sub></p>
