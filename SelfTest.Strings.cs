@@ -196,7 +196,7 @@ public static partial class SelfTest
         var keys = new HashSet<string>(Loc.AllRows().Select(r => r.Split('|')[0]), StringComparer.Ordinal);
         var missing = new SortedSet<string>(StringComparer.Ordinal); var bypass = new SortedSet<string>(StringComparer.Ordinal);
         var files = Directory.GetFiles(root, "*.cs").Concat(Directory.GetFiles(Path.Combine(root, "Pages"), "*.cs"))
-            .Where(f => { var n = Path.GetFileName(f); return !n.StartsWith("Strings.") && !n.StartsWith("SelfTest") && n != "UiTest.cs" && n != "DemoData.cs"; });
+            .Where(f => { var n = Path.GetFileName(f); return !n.StartsWith("Strings.") && !n.StartsWith("SelfTest") && n != "UiTest.cs" && n != "TestData.cs"; });
         foreach (var f in files)
         {
             var src = File.ReadAllText(f); var name = Path.GetFileName(f);

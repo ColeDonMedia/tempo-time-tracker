@@ -348,8 +348,8 @@ public static partial class SelfTest
             Check("fixed fee: a paid invoice counts", InvoiceService.FixedFeeBilled(pv) == 250m && InvoiceService.FixedFeeRemaining(pv) == 750m);
             Check("fixed fee: a quote for a fixed project never bills the fee", InvoiceService.Draft("pv", "Quote").Invoice.Lines.Count == 0);
 
-            // demo data: same totals as assembling the pieces by hand
-            State.Data = new Workspace(); State.Normalize(); DemoData.Seed();
+            // test data: same totals as assembling the pieces by hand
+            State.Data = new Workspace(); State.Normalize(); TestData.Seed();
             State.Data.Invoices.Clear();
             bool allMatch = true; string why = "";
             foreach (var pr in State.Data.Projects.Where(x => x.BudgetType != "Fixed"))
@@ -362,7 +362,7 @@ public static partial class SelfTest
                 man.Lines.AddRange(tl2); man.Lines.AddRange(el2); InvoiceService.ApplyTotals(man);
                 if (dd.Invoice.Subtotal != man.Subtotal || dd.Invoice.Total != man.Total || dd.Sessions.Count != ss2.Count || dd.Expenses.Count != es2.Count) { allMatch = false; why += $"{pr.Name}: {dd.Invoice.Total} vs {man.Total}; "; }
             }
-            Check("demo data: draft totals equal the hand-assembled lines for every hourly project", allMatch && State.Data.Projects.Count > 1, why);
+            Check("test data: draft totals equal the hand-assembled lines for every hourly project", allMatch && State.Data.Projects.Count > 1, why);
             var fixedP = State.Data.Projects.First(x => x.BudgetType == "Fixed");
             var fd = InvoiceService.Draft(fixedP.Id);
             Check("demo data: a fixed-fee project drafts the fixed fee, not its hours", fd.Invoice.Lines.Count == 1 && fd.Invoice.Lines[0].Kind == "Fee" && fd.Invoice.Lines[0].Amount == fixedP.BudgetValue && fd.Sessions.Count == 0, fd.Invoice.Lines.Count.ToString());

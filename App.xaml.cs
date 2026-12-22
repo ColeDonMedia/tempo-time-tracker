@@ -80,7 +80,7 @@ public partial class App : Application
             if (li + 1 < Args.Length) { State.Data.Settings.Language = Args[li + 1]; Loc.Set(Args[li + 1]); }
         }
         if (Args.Contains("--demo") && Environment.GetEnvironmentVariable("TEMPO_DATA_DIR") != null)
-            DemoData.Seed();
+            TestData.Seed();
         if (Args.Contains("--selftest") && Environment.GetEnvironmentVariable("TEMPO_DATA_DIR") != null)
         {
             SelfTest.Run(Args[Array.IndexOf(Args, "--selftest") + 1]);
@@ -91,16 +91,17 @@ public partial class App : Application
             MakeIcon(Args[Array.IndexOf(Args, "--make-icon") + 1]);
             Shutdown(); return;
         }
+#if DEBUG
         if (Args.Contains("--sample-pdf") && Environment.GetEnvironmentVariable("TEMPO_DATA_DIR") != null)
         {
-            // Realistic sample invoice from the fictional demo data (used for the README image).
+            // Sample invoice from the placeholder test data (used for the README image). Debug builds only.
             var pr = State.Data.Projects.First(x => x.Id == "p4");
             var (lines, sampleSessions) = InvoiceService.BuildLines(pr, State.TodayLocal.AddDays(-30), State.TodayLocal, "Task", 0);
             var b = State.Data.Billing;
             var sample = new Invoice
             {
-                Language = Loc.Current, Number = "INV-2026-003", ProjectId = pr.Id, ProjectName = pr.Name, ClientName = pr.Client, ClientEmail = "billing@orbitlabs.example",
-                ClientAddress = "400 Market Street, Suite 12\nSan Francisco, CA 94111", PoNumber = "PO-7731",
+                Language = Loc.Current, Number = "INV-2026-003", ProjectId = pr.Id, ProjectName = pr.Name, ClientName = pr.Client, ClientEmail = "client-d@example.com",
+                ClientAddress = "Address line 1\nAddress line 2", PoNumber = "PO-0001",
                 IssuedUtc = DateTime.UtcNow, DueUtc = DateTime.UtcNow.AddDays(14), PeriodFrom = State.TodayLocal.AddDays(-30), PeriodTo = State.TodayLocal,
                 TimeZoneId = State.Tz.Id, Currency = "USD", Lines = lines, TaxLabel = "Sales tax", TaxPercent = 8.5m,
                 Note = b.Note, PaymentInstructions = b.PaymentInstructions, StudioName = b.Name, StudioEmail = b.Email, StudioAddress = b.Address
@@ -113,7 +114,7 @@ public partial class App : Application
             if (Args.Contains("--quote"))
             {
                 sample.Kind = "Quote"; sample.Number = "QUO-2026-004"; sample.Status = "Accepted"; sample.PayLink = ""; sample.IncludeTimesheet = false; sample.Timesheet.Clear();
-                sample.Lines = new() { new InvoiceLine { Description = "Investor deck design (20 slides)", Hours = 1, Rate = 2400, Amount = 2400, Kind = "Custom" }, new InvoiceLine { Description = "Two rounds of revisions", Hours = 2, Rate = 150, Amount = 300, Kind = "Custom" } };
+                sample.Lines = new() { new InvoiceLine { Description = "Flat fee item", Hours = 1, Rate = 2400, Amount = 2400, Kind = "Custom" }, new InvoiceLine { Description = "Hourly item", Hours = 2, Rate = 150, Amount = 300, Kind = "Custom" } };
             }
             if (Args.Contains("--taxes")) sample.Taxes = new() { new TaxLine { Label = "GST", Percent = 5 }, new TaxLine { Label = "PST", Percent = 7 } };
             if (Args.Contains("--reverse-charge")) { sample.ReverseCharge = true; sample.ClientTaxId = "DE123456789"; }
@@ -121,6 +122,7 @@ public partial class App : Application
             InvoiceService.WritePdf(sample, Args[Array.IndexOf(Args, "--sample-pdf") + 1]);
             Shutdown(); return;
         }
+#endif
         if (Args.Contains("--selftest-pdf") && Environment.GetEnvironmentVariable("TEMPO_DATA_DIR") != null)
         {
             var inv = State.Data.Invoices.First(); inv.StudioAddress = "12 Harbour Street, Portland, OR 97201"; inv.Lines.AddRange(Enumerable.Range(1, 30).Select(i => new InvoiceLine { Description = "Žluťoučký kůň — 日本語 中文 한국어 — línea " + i, Hours = 1.25m, Rate = 95, Amount = 118.75m })); InvoiceService.ApplyTotals(inv); inv.TaxPercent = 8.5m; inv.TaxAmount = Math.Round((inv.Subtotal - inv.DiscountAmount) * 0.085m, 2); inv.Total = inv.Subtotal + inv.TaxAmount;

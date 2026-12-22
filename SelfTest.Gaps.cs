@@ -251,6 +251,16 @@ public static partial class SelfTest
         var zero = new Invoice { Number = "INV-8", Currency = "USD", Status = "Issued" };
         InvoiceService.MarkPaid(zero, then, "Other", "");
         Check("mark paid: nothing owing still closes the invoice without a zero payment", zero.Status == "Paid" && zero.PaidUtc == then && zero.Payments.Count == 0, zero.Status + "/" + zero.Payments.Count);
+
+        // paid outside Tempo first, Stripe or Square hooked up later: the sync must not record the money a second time
+        var st = new Invoice { Number = "INV-9", Currency = "USD", Status = "Issued", IssuedUtc = then.AddDays(-10), PayLink = "https://buy.stripe.com/test_abc" };
+        st.Lines.Add(new InvoiceLine { Amount = 100m, Kind = "Custom" }); InvoiceService.ApplyTotals(st);
+        InvoiceService.MarkPaid(st, then, "Cash", "");
+        var hits = StripeSync.Apply(new[] { new StripePayment("cs_1", StripeSync.ReferenceFor("INV-9"), 100m, "USD", then) }, new List<Invoice> { st });
+        Check("mark paid: a later Stripe sync adds nothing", hits.Count == 0 && st.Payments.Count == 1, st.Payments.Count.ToString());
+        st.SquareInvoiceId = "sq1";
+        var took = SquareSync.Apply(st, new SquareInvoiceState("sq1", "PAID", 1, 10000, 0, "USD", "", "INV-9"), then);
+        Check("mark paid: a later Square sync adds nothing", !took && st.Payments.Count == 1, st.Payments.Count.ToString());
     }
 
     static void McpPaymentTests()
