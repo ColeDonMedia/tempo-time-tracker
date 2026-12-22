@@ -194,6 +194,47 @@ public static class UiTest
                 Check("record payment dialog: removing shows 'Payment removed' and an Undo button, and the balance grows", ok && t1.Contains(Loc.T("Payment removed")) && t1.Contains(Loc.T("Balance due") + ": " + Fmt.Money(payBalance + firstPay, payInv.Currency)), t1);
                 Check("record payment dialog: Undo brings the payment back (list, status, balance)", ok && payInv.Payments.Count == payCount && payInv.Status == payStatus && payInv.Balance == payBalance && !t2.Contains(Loc.T("Payment removed")), t2);
             }
+
+            // paid outside Tempo: the labeled button opens a dialog, and the date typed there is the date the invoice was paid
+            var open = State.Data.Invoices.FirstOrDefault(i => i.Kind == "Invoice" && i.Status == "Issued" && i.Balance > 0);
+            if (open == null) Check("mark as paid: demo data has an unpaid invoice", false);
+            else
+            {
+                win.Navigate("Invoices");
+                await Task.Delay(400);
+                static IEnumerable<Button> Labeled(DependencyObject root) => Walk(root).OfType<Button>().Where(b => b.IsVisible && AllText(b) == Loc.T("Mark as paid"));
+                var button = Labeled(win).FirstOrDefault();
+                Check("mark as paid: each unpaid invoice has a button that says so", button != null);
+                void Shot(FrameworkElement el, string file)
+                {
+                    var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap((int)el.ActualWidth, (int)el.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+                    bmp.Render(el); var enc = new System.Windows.Media.Imaging.PngBitmapEncoder(); enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+                    using var f = System.IO.File.Create(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(path)!, file)); enc.Save(f);
+                }
+                button?.BringIntoView();
+                await Task.Delay(400);
+                Shot((FrameworkElement)win.Content, "invoice-history.png");
+                var count = State.Data.Invoices.Count(i => i.Status == "Paid");
+                var driver = Application.Current.Dispatcher.InvokeAsync(async () =>
+                {
+                    await Task.Delay(500);
+                    var dlg = Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsVisible && w.Title == Loc.T("Mark as paid"));
+                    if (dlg == null) return;
+                    var root = (FrameworkElement)dlg.Content;
+                    Walk(root).OfType<TextBox>().First().Text = "2026-09-03";
+                    Shot(root, "dialog-mark-paid.png");
+                    ((System.Windows.Automation.Provider.IInvokeProvider)new ButtonAutomationPeer(Labeled(dlg).First()).GetPattern(PatternInterface.Invoke)).Invoke();
+                    await Task.Delay(300);
+                    if (dlg.IsVisible) dlg.DialogResult = false;
+                });
+                var target = (Invoice?)null;
+                var before = State.Data.Invoices.Where(i => i.Status == "Issued").ToList();
+                if (button != null) ((System.Windows.Automation.Provider.IInvokeProvider)new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke)).Invoke();
+                await Task.Delay(1500);
+                await driver;
+                target = before.FirstOrDefault(i => i.Status == "Paid");
+                Check("mark as paid: the dialog's date becomes the paid date", target != null && State.Data.Invoices.Count(i => i.Status == "Paid") == count + 1 && target.PaidUtc is DateTime pd && State.ToLocal(pd).Date == new DateTime(2026, 9, 3), target?.PaidUtc?.ToString("u") ?? "not paid");
+            }
         }
         catch (Exception ex) { Check("ui test ran", false, ex.ToString()); }
         Log.AppendLine(fails == 0 ? $"ALL PASSED ({passes})" : $"{fails} FAILED");

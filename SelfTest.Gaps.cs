@@ -18,6 +18,7 @@ public static partial class SelfTest
             ContactJobSiteTests();
             PaymentMethodTests();
         UnpaidUndoTests();
+        MarkPaidTests();
         McpPaymentTests();
         VenmoHintTests();
         OutstandingTests();
@@ -235,6 +236,23 @@ public static partial class SelfTest
     }
 
     // ---------- 6. MCP: record_payment, mark_paid, list_overdue, send_reminder ----------
+    // money received outside Tempo: dated when it arrived, not when it was ticked off
+    static void MarkPaidTests()
+    {
+        var then = new DateTime(2026, 9, 3, 12, 0, 0, DateTimeKind.Utc);
+        var i = new Invoice { Number = "INV-7", Currency = "USD", Status = "Issued" };
+        i.Lines.Add(new InvoiceLine { Amount = 100m, Kind = "Custom" }); InvoiceService.ApplyTotals(i);
+        i.Payments.Add(new Payment { Amount = 30m, DateUtc = then.AddDays(-5), Method = "Cash" });
+        InvoiceService.MarkPaid(i, then, "Check", "paid before Tempo");
+        var p = i.Payments.Last();
+        Check("mark paid: records only what was left, on the chosen date, method and note", i.Payments.Count == 2 && p.Amount == 70m && p.DateUtc == then && p.Method == "Check" && p.Note == "paid before Tempo", i.Payments.Count + "/" + p.Amount + "/" + p.Method);
+        Check("mark paid: the invoice is paid as of that date", i.Status == "Paid" && i.PaidUtc == then && i.Balance == 0, i.Status);
+
+        var zero = new Invoice { Number = "INV-8", Currency = "USD", Status = "Issued" };
+        InvoiceService.MarkPaid(zero, then, "Other", "");
+        Check("mark paid: nothing owing still closes the invoice without a zero payment", zero.Status == "Paid" && zero.PaidUtc == then && zero.Payments.Count == 0, zero.Status + "/" + zero.Payments.Count);
+    }
+
     static void McpPaymentTests()
     {
         var d = GapWorkspace();

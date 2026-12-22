@@ -56,6 +56,7 @@ if (-not $Hook) {
     $env:TEMPO_DATA_DIR = $ui
     $uiResult = Join-Path $ui 'uitest.txt'
     Start-Process $exe -ArgumentList '--demo', '--uitest', "`"$uiResult`"" -Wait | Out-Null
+    if ($env:TEMPO_UI_SHOTS) { Copy-Item (Join-Path $ui '*.png') $env:TEMPO_UI_SHOTS -Force }
     Remove-Item Env:TEMPO_DATA_DIR
     if (-not (Test-Path $uiResult)) { Write-Host 'RED: UI test produced no result file'; exit 1 }
     $uiLines = Get-Content $uiResult

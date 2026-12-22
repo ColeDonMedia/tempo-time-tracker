@@ -282,6 +282,13 @@ public static class InvoiceService
         return p;
     }
 
+    /// <summary>Closes an invoice that was paid outside Tempo: whatever is left is recorded as of the day it arrived.</summary>
+    public static void MarkPaid(Invoice inv, DateTime dateUtc, string method, string note)
+    {
+        if (inv.Balance > 0) RecordPayment(inv, inv.Balance, dateUtc, method, note);
+        else { inv.Status = "Paid"; inv.PaidUtc = dateUtc; }
+    }
+
     /// <summary>One line of the PDF's payments list: date, method (when recorded) and amount, in the invoice's language and time zone.</summary>
     public static string PaymentLine(Invoice inv, Payment p)
     {

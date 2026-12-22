@@ -651,11 +651,12 @@ public class InvoicesPage : PageBase
     Border HistoryRow(Invoice inv)
     {
         var g = new Grid();
-        for (int i = 0; i < 4; i++) g.ColumnDefinitions.Add(new ColumnDefinition { Width = i == 0 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto, SharedSizeGroup = i == 0 ? null : "hist" + i });   // same columns in every row, so amounts and pills line up
+        for (int i = 0; i < 3; i++) g.ColumnDefinitions.Add(new ColumnDefinition { Width = i == 0 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto, SharedSizeGroup = i == 0 ? null : "hist" + i });   // same columns in every row, so amounts and pills line up
+        for (int i = 0; i < 2; i++) g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });   // actions get their own line, so they never squeeze the invoice name
         var l = new StackPanel();
         l.Children.Add(Ui.Text(inv.Number + "  ·  " + inv.ClientName, 14.5, "TextBrush", FontWeights.SemiBold));
         l.Children.Add(Ui.Text(Loc.F(inv.Kind == "Quote" ? "{0}  ·  Issued {1}  ·  Valid until {2}" : "{0}  ·  Issued {1}  ·  Due {2}",
-            inv.ProjectName, Fmt.Date(State.ToLocal(inv.IssuedUtc)), Fmt.Date(State.ToLocal(inv.DueUtc))), 12.5, "MutedBrush"));
+            inv.ProjectName, Fmt.Date(State.ToLocal(inv.IssuedUtc)), Fmt.Date(State.ToLocal(inv.DueUtc))), 12.5, "MutedBrush", wrap: true));
         if (inv.LateFeeAmount > 0) l.Children.Add(Ui.Text($"+ {Loc.T("Late fee")} {Fmt.Money(inv.LateFeeAmount, inv.Currency)}", 12, "DangerBrush"));
         if (inv.SquareInvoiceId.Length > 0 && inv.SquareStatus.Length > 0)
         {
@@ -733,7 +734,11 @@ public class InvoicesPage : PageBase
             if (inv.Status == "Issued")
             {
                 acts.Children.Add(Ui.IconBtn(Icons.Dollar, "Record payment", () => RecordPayment(inv)));
-                acts.Children.Add(Ui.IconBtn(Icons.Check, "Mark as paid", () => MarkPaid(inv)));
+                {
+                    var paid = Ui.Btn("Mark as paid", () => MarkPaid(inv), "GlassButton", Icons.Check).WithMargin(0, 0, 4, 0);
+                    paid.VerticalAlignment = VerticalAlignment.Center;
+                    acts.Children.Add(paid);
+                }
             }
             else if (inv.Status == "Paid")
                 acts.Children.Add(Ui.IconBtn(Icons.Undo, "Mark as unpaid", () => MarkUnpaid(inv)));
@@ -762,7 +767,7 @@ public class InvoicesPage : PageBase
                 acts.Children.Add(Ui.Btn("Convert to invoice", () => ConvertQuote(inv), "GlassButton", Icons.Doc).WithMargin(0, 0, 4, 0));
         }
         acts.Children.Add(Ui.IconBtn(Icons.Trash, "Delete invoice", () => Delete(inv), true));
-        Grid.SetColumn(acts, 3); g.Children.Add(acts);
+        Grid.SetRow(acts, 1); Grid.SetColumnSpan(acts, 3); g.Children.Add(acts);
 
         var b = new Border { Padding = new Thickness(12, 10, 8, 10), CornerRadius = new CornerRadius(12), Child = g, Background = Brushes.Transparent };
         b.MouseEnter += (_, _) => b.SetResourceReference(Border.BackgroundProperty, "HoverBrush");
@@ -800,14 +805,31 @@ public class InvoicesPage : PageBase
     static bool CanCancelInSquare(Invoice inv) =>
         IntegrationsUi.OpenInSquareAccount(inv) && SecretStore.Has(State.Dir, IntegrationClient.Square) && inv.SquareSandbox == State.Data.Settings.SquareSandbox;
 
-    static void MarkPaid(Invoice inv)
+    internal static void MarkPaid(Invoice inv)
     {
-        if (inv.Balance > 0) inv.Payments.Add(new Payment { DateUtc = DateTime.UtcNow, Amount = inv.Balance, Method = PaymentMethods.DefaultFor(inv) });
-        inv.Status = "Paid"; inv.PaidUtc = DateTime.UtcNow;
-        State.Notify();
-        State.Toast(IntegrationsUi.OpenInSquareAccount(inv)
-            ? Loc.F("{0} marked as paid. It's still open in Square: cancel it there if your client paid another way.", inv.Number)
-            : Loc.F("{0} marked as paid", inv.Number));
+        var date = Ui.Input(State.TodayLocal.ToString("yyyy-MM-dd"), "yyyy-mm-dd");
+        var note = Ui.Input("", "");
+        var methodItems = PaymentMethods.All.Select(x => Loc.T(x)).ToList();
+        var method = Ui.Combo(methodItems, methodItems[Array.IndexOf(PaymentMethods.All, PaymentMethods.DefaultFor(inv))]);
+        var err = Dialogs.ErrorLabel();
+
+        var body = new StackPanel();
+        body.Children.Add(Ui.Text(Loc.T("Balance due") + ": " + Fmt.Money(inv.Balance, inv.Currency), 14, "TextBrush", FontWeights.SemiBold).WithMargin(0, 0, 0, 12));
+        body.Children.Add(Ui.Field("PAYMENT DATE", date));
+        body.Children.Add(Ui.Field("PAYMENT METHOD", method));
+        body.Children.Add(Ui.Field("NOTE (OPTIONAL)", note));
+        body.Children.Add(err);
+
+        Dialogs.Show("Mark as paid", body, "Mark as paid", () =>
+        {
+            if (!Ui.TryDate(date.Text, out var dt)) { Dialogs.SetError(err, "Date should look like 2026-11-30."); return false; }
+            InvoiceService.MarkPaid(inv, State.ToUtc(dt.Date.AddHours(12)), PaymentMethods.All[Math.Max(0, method.SelectedIndex)], note.Text.Trim());
+            State.Notify();
+            State.Toast(IntegrationsUi.OpenInSquareAccount(inv)
+                ? Loc.F("{0} marked as paid. It's still open in Square: cancel it there if your client paid another way.", inv.Number)
+                : Loc.F("{0} marked as paid", inv.Number));
+            return true;
+        }, 480);
     }
 
     static void MarkUnpaid(Invoice inv)
