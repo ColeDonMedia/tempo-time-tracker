@@ -128,6 +128,10 @@ public static class UiTest
                 host.Show(); first.Focus();
                 Dialogs.SetError(Dialogs.ErrorLabel(), "Date should look like 2026-11-30.", bad);
                 Check("dialog error: the cursor moves to the field to fix, with its text selected", System.Windows.Input.FocusManager.GetFocusedElement(host) == bad && bad.SelectedText == "31/31");
+                var addLine = new Button { Content = "Add" }; var group = new StackPanel(); group.Children.Add(addLine); form.Children.Add(group);
+                host.UpdateLayout();
+                Dialogs.SetError(Dialogs.ErrorLabel(), "Add at least one line item.", group);
+                Check("dialog error: a group of controls gets the cursor on its first one", System.Windows.Input.FocusManager.GetFocusedElement(host) == addLine);
                 host.Close();
             }
             Dialogs.CaptureDir = null;

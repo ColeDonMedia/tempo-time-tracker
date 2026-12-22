@@ -71,6 +71,7 @@
 - **Three templates** (Classic, Minimal, Bold) and an optional **timesheet page**.
 - **Quotes** that turn into invoices in one click, and **recurring invoices** for retainers.
 - **Invoices without a project** for one-off jobs, and **quantity and unit** on each line (for example 3 × visit).
+- **Mark as paid** for money that arrived outside Tempo, with the date and method.
 - **Partial payments** with a **payment method** (Venmo, Stripe, Square, cash, check, bank transfer), **late fees**, and *Mark as unpaid* to undo a payment recorded by mistake.
 - **Get paid by Venmo or Stripe**: add your Venmo username or a Stripe payment link and each invoice carries a **pay-now link and QR code** for the amount still owing. Payments are optional, and Tempo never stores card or bank details.
 - **Reminders due**: the Invoices page lists overdue invoices until you send a reminder or snooze it, with Windows notifications. *Mark as sent* records invoices you sent outside Tempo.

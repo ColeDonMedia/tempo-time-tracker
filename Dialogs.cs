@@ -74,7 +74,8 @@ public static class Dialogs
     {
         t.Text = Loc.T(msg ?? ""); t.Visibility = string.IsNullOrEmpty(msg) ? Visibility.Collapsed : Visibility.Visible;
         if (field == null) return;
-        field.Focus();   // the keyboard goes to what needs fixing, ready to be typed over
+        // the keyboard goes to what needs fixing, ready to be typed over; a group hands it to its first control
+        if (!field.Focus()) field.MoveFocus(new System.Windows.Input.TraversalRequest(System.Windows.Input.FocusNavigationDirection.First));
         (field as TextBox)?.SelectAll();
         (field as PasswordBox)?.SelectAll();
     }

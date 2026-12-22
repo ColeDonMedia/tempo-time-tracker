@@ -1144,7 +1144,8 @@ public class InvoicesPage : PageBase
         body.Children.Add(Two(Ui.Field("DUE IN (DAYS)", due), Ui.Field("PO NUMBER", po)));
         body.Children.Add(Two(Ui.Field("TAX LABEL", taxL), Ui.Field("RATE %", taxP)));
         body.Children.Add(Ui.Text("LINE ITEMS", 12, "MutedBrush", FontWeights.SemiBold).WithMargin(0, 0, 0, 6));
-        body.Children.Add(LinesEditor.Create(lines, () => { }).WithMargin(0, 0, 0, 14));
+        var linesEditor = LinesEditor.Create(lines, () => { }).WithMargin(0, 0, 0, 14);
+        body.Children.Add(linesEditor);
         body.Children.Add(Ui.Field("NOTE TO CLIENT", note));
         body.Children.Add(active.WithMargin(0, 0, 0, 12));
         body.Children.Add(err);
@@ -1156,7 +1157,7 @@ public class InvoicesPage : PageBase
             if (!Ui.TryDec(taxP.Text.Length == 0 ? "0" : taxP.Text, out var tp) || tp is < 0 or > 100) { Dialogs.SetError(err, "Tax % should be between 0 and 100.", taxP); return false; }
             if (!int.TryParse(due.Text.Length == 0 ? "0" : due.Text, out var dd) || dd is < 0 or > 365) { Dialogs.SetError(err, "Due days should be a number from 0 to 365.", due); return false; }
             var real = lines.Where(l => !string.IsNullOrWhiteSpace(l.Description) || l.Amount != 0).ToList();
-            if (real.Count == 0) { Dialogs.SetError(err, "Add at least one line item."); return false; }
+            if (real.Count == 0) { Dialogs.SetError(err, "Add at least one line item.", linesEditor); return false; }
             var r = editing ?? new RecurringInvoice();
             r.Name = name.Text.Trim(); r.ProjectId = ((Project)pc.SelectedItem!).Id; r.Frequency = (string)freq.SelectedItem!; r.NextRun = nd.Date;
             r.DueDays = dd; r.TaxLabel = string.IsNullOrWhiteSpace(taxL.Text) ? "Tax" : taxL.Text.Trim(); r.TaxPercent = tp; r.PoNumber = po.Text.Trim(); r.Note = note.Text.Trim();
