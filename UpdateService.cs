@@ -108,18 +108,31 @@ public static class UpdateService
     public static string CurrentVersion => typeof(UpdateService).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
 
     /// <summary>Asks GitHub for the latest release. Returns it only when it is newer. Never throws.</summary>
-    public static async Task<(string Tag, string Url, ReleaseAssets Assets)?> CheckAsync()
+    public static async Task<(string Tag, string Url, ReleaseAssets Assets)?> CheckAsync() => (await CheckNowAsync()).Newer;
+
+    /// <summary>The same check, also saying whether GitHub gave a readable answer: "up to date" and "couldn't check" must not look alike. Never throws.</summary>
+    public static async Task<(bool Reached, (string Tag, string Url, ReleaseAssets Assets)? Newer)> CheckNowAsync()
     {
         try
         {
-            using var http = Client(1_000_000);
-            http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
-            var json = await http.GetStringAsync(Api);
-            var rel = ParseLatest(json);
-            return rel is { } r && IsNewer(CurrentVersion, r.Tag) && IsTrustedUrl(r.Url) ? (r.Tag, r.Url, ParseAssets(json)) : null;
+            var json = await Fetch();
+            if (ParseLatest(json) is not { } r || !IsTrustedUrl(r.Url)) return (false, null);
+            return (true, IsNewer(CurrentVersion, r.Tag) ? (r.Tag, r.Url, ParseAssets(json)) : null);
         }
-        catch { return null; }
+        catch { return (false, null); }
     }
+
+    /// <summary>Asks GitHub for the latest release. Replaced by the UI tests, which never touch the network.</summary>
+    public static Func<Task<string>> Fetch = async () =>
+    {
+        using var http = Client(1_000_000);
+        http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+        return await http.GetStringAsync(Api);
+    };
+
+    /// <summary>Downloads and verifies this copy's update (installer or portable exe). Replaced by the UI tests.</summary>
+    public static Func<ReleaseAssets, Task<(string File, string Sha256)?>> Download = async a =>
+        IsInstalled ? await DownloadInstallerAsync(a) : Environment.ProcessPath is string exe ? await DownloadPortableAsync(a, exe) : null;
 
     static HttpClient Client(long maxBytes)
     {

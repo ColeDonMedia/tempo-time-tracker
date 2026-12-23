@@ -3,6 +3,7 @@ using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 
@@ -400,7 +401,7 @@ public class SettingsPage : PageBase
         var ab = new StackPanel();
         var ver = typeof(SettingsPage).Assembly.GetName().Version?.ToString(3) ?? "";
         ab.Children.Add(Section("About", Loc.F("Tempo {0}. A free, open-source studio time tracker for Windows 11.", ver)));
-        ab.Children.Add(Ui.Text("Everything, including the invoice PDF writer, is built in. Tempo has no third-party code and makes no network requests unless you turn on update checks.", 12, "FaintBrush", wrap: true).WithMargin(0, 0, 0, 12));
+        ab.Children.Add(Ui.Text("Everything, including the invoice PDF writer, is built in. Tempo has no third-party code and contacts the internet only for features you turn on or buttons you click.", 12, "FaintBrush", wrap: true).WithMargin(0, 0, 0, 12));
         var upd = Ui.Check("Check GitHub for new versions every few hours", s.CheckUpdates);
         var auto = Ui.Check("Install updates automatically", s.AutoInstallUpdates); auto.Margin = new Thickness(26, 6, 0, 0); auto.IsEnabled = s.CheckUpdates;
         auto.Click += (_, _) => { s.AutoInstallUpdates = auto.IsChecked == true; State.Save(); };
@@ -408,6 +409,41 @@ public class SettingsPage : PageBase
         ab.Children.Add(upd);
         ab.Children.Add(auto);
         ab.Children.Add(Ui.Text("Updates come from this project's GitHub releases and are checked against the release checksum (and the signature, when your copy is signed). They install on their own while no timer is running and you are away from the keyboard.", 12, "FaintBrush", wrap: true).WithMargin(26, 2, 0, 12));
+        var status = Ui.Text("If there is a newer version, Tempo installs it right away and restarts.", 12, "MutedBrush", wrap: true);
+        System.Windows.Automation.AutomationProperties.SetAutomationId(status, "UpdateStatus");
+        System.Windows.Automation.AutomationProperties.SetLiveSetting(status, System.Windows.Automation.AutomationLiveSetting.Polite);
+        string releaseUrl = "";
+        var view = Ui.Btn("View release", () => MainWindow.OpenReleasePage(releaseUrl), "GlassButton");
+        System.Windows.Automation.AutomationProperties.SetAutomationId(view, "ViewRelease");
+        view.Visibility = Visibility.Collapsed; view.Margin = new Thickness(0, 0, 0, 18);
+        Button? now = null;
+        now = Ui.Btn("Check for updates and install", async () =>
+        {
+            // Disabling a focused button drops keyboard focus; give it back afterwards.
+            var focused = now!.IsKeyboardFocused;
+            now.IsEnabled = false;
+            try
+            {
+                await MainWindow.Instance.UpdateNowAsync((message, url) =>
+                {
+                    status.Text = message; releaseUrl = url ?? "";
+                    view.Visibility = url == null ? Visibility.Collapsed : Visibility.Visible;
+                    System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(status)?.RaiseAutomationEvent(System.Windows.Automation.Peers.AutomationEvents.LiveRegionChanged);
+                });
+            }
+            finally
+            {
+                now.IsEnabled = true;
+                // Only if focus is nowhere or fell back to a container of the button: never pull it from where the user moved it.
+                var at = Keyboard.FocusedElement;
+                if (focused && (at is null || at is System.Windows.Media.Visual v && v.IsAncestorOf(now))) now.Focus();
+            }
+        }, "GlassButton", Icons.Download);
+        System.Windows.Automation.AutomationProperties.SetAutomationId(now, "CheckNow");
+        ab.Children.Add(now.HorizontalLeft());
+        status.Margin = new Thickness(0, 6, 0, 12);   // the same 12 to "Report a problem" when no release page is offered
+        ab.Children.Add(status);
+        ab.Children.Add(view.HorizontalLeft());
         ab.Children.Add(Ui.Btn("Report a problem…", App.ReportProblem, "GlassButton", Icons.Bell).HorizontalLeft());
         root.Children.Add(Block(ab));
 

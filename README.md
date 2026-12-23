@@ -183,11 +183,12 @@ Installing over an older version keeps your data.
 
 Every push to `main` that passes the tests publishes a new GitHub release, and Tempo copies update themselves from it.
 
+- **Check for updates and install** (Settings → About) checks right now, then downloads, verifies and installs a newer release and restarts. It works with automatic checking off.
 - With *Check GitHub for new versions* on (Settings → About), Tempo looks for a newer release every 4 hours.
 - With *Install updates automatically* on (the default once checking is on), it downloads the update, checks it against the release's SHA-256 checksum (and that it is signed by the same certificate, if your copy is signed), and installs it when it won't get in your way: no timer is running, no dialog is open, and you have been away from the keyboard for 5 minutes. A verified update that is still waiting is also applied when you quit Tempo. A paused timer does not block an update; its time is saved and is still there after the restart.
 - **Installed version:** runs the installer silently and restarts Tempo.
 - **Portable exe:** downloads `Tempo.exe` next to the running one as `Tempo.exe.new`, swaps it in (the old one is kept briefly as `Tempo.exe.old` and removed on the next start) and restarts. If that folder isn't writable, Tempo offers the release page instead.
-- To turn it off: untick *Install updates automatically* (you then get an **Install update** button in the notification), or untick the check itself (no network requests at all).
+- To turn it off: untick *Install updates automatically* (you then get an **Install update** button in the notification), or untick the check itself (Tempo then only looks when you click the button).
 
 **For maintainers:** releases are versioned `<Major>.<Minor>.<CI run number>` using the Major.Minor in `Tempo.csproj`, so every merge to `main` is newer than the last. Pushing a `v*` tag by hand still releases that tag's csproj version. Because `2.9.<run number>` sorts above any `2.9.x` tag, bump **Minor** in `Tempo.csproj` for a manually tagged release.
 
@@ -205,13 +206,13 @@ Let Claude (or any app that supports MCP) read your projects and invoices, and, 
 
 Tempo works entirely on your computer. Your data lives in `%LOCALAPPDATA%\TempoStudio\tempo-data.json`.
 
-It makes **no network requests** unless you turn one of these on:
+It makes **no network requests** unless you turn one of these on or click the button that starts it:
 
 | Feature | What it contacts | When |
 |---|---|---|
-| Update check | GitHub, for the latest version number | When enabled |
+| Update check | GitHub, for the latest version number | When enabled, or when you click *Check for updates and install* |
 | Calendar subscriptions | The calendars you add | Every 30 minutes |
-| Install update | GitHub, to download the installer or exe | Automatically when *Install updates automatically* is on, otherwise when you click Install |
+| Install update | GitHub, to download the installer or exe | Automatically when *Install updates automatically* is on, otherwise when you click Install or *Check for updates and install* |
 | Integrations | Square, Stripe, GitHub, Jira or Asana, with your own key | Only the ones you connect |
 
 - **Activity suggestions** and **sync** never use the internet. Sync only reads and writes files in the folder you choose.

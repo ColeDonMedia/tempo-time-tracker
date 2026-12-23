@@ -272,6 +272,60 @@ public static class UiTest
                 target = before.FirstOrDefault(i => i.Status == "Paid");
                 Check("mark as paid: the dialog's date becomes the paid date", target != null && State.Data.Invoices.Count(i => i.Status == "Paid") == count + 1 && target.PaidUtc is DateTime pd && State.ToLocal(pd).Date == new DateTime(2026, 9, 3), target?.PaidUtc?.ToString("u") ?? "not paid");
             }
+            {
+                var fetch = UpdateService.Fetch; var download = UpdateService.Download;
+                const string at = "https://github.com/ColeDonMedia/tempo-time-tracker/releases/";
+                string Release(string v) => $"{{\"tag_name\":\"v{v}\",\"html_url\":\"{at}tag/v{v}\",\"assets\":[" + string.Join(",", new[] { "Tempo.exe", $"Tempo-Setup-{v}.exe", "SHA256SUMS.txt" }.Select(n => $"{{\"name\":\"{n}\",\"browser_download_url\":\"{at}download/v{v}/{n}\"}}")) + "]}";
+                State.Data.Settings.CheckUpdates = false;
+                win.Navigate("Settings"); await Task.Delay(200);
+                Button? Now() => Walk(win).OfType<Button>().FirstOrDefault(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "CheckNow");
+                string Said() => Walk(win).OfType<TextBlock>().FirstOrDefault(t => System.Windows.Automation.AutomationProperties.GetAutomationId(t) == "UpdateStatus")?.Text ?? "";
+                async Task Click() { if (Now() is { IsEnabled: true } b) { ((System.Windows.Automation.Provider.IInvokeProvider)new ButtonAutomationPeer(b).GetPattern(PatternInterface.Invoke)).Invoke(); await Task.Delay(300); } }
+                Check("updates: the About card has a 'Check for updates' button, usable with automatic checks off", Now() is { IsEnabled: true });
+                UpdateService.Fetch = () => Task.FromResult(Release(UpdateService.CurrentVersion)); await Click();
+                Check("updates: on the latest version it says so", Said().Contains("latest version") && Said().Contains(UpdateService.CurrentVersion), Said());
+                UpdateService.Fetch = () => Task.FromException<string>(new System.Net.Http.HttpRequestException("offline")); await Click();
+                Check("updates: a failed check says so, not 'up to date'", Said().StartsWith("Couldn't check"), Said());
+                var fetched = new List<ReleaseAssets>();
+                UpdateService.Fetch = () => Task.FromResult(Release("99.0.0"));
+                UpdateService.Download = a => { fetched.Add(a); return Task.FromResult<(string, string)?>(null); };
+                await Click();
+                Check("updates: a newer release is downloaded for installing straight away", fetched.Count == 1 && fetched[0].InstallerName == "Tempo-Setup-99.0.0.exe", fetched.Count.ToString());
+                Check("updates: a failed download is reported and the button works again", Said().Contains("couldn't be downloaded") && Now() is { IsEnabled: true }, Said());
+                var hold = new TaskCompletionSource<(string, string)?>();
+                UpdateService.Download = a => { fetched.Add(a); return hold.Task; };
+                await Click();
+                Check("updates: the button is busy while downloading, so a second download can't start", fetched.Count == 2 && Now() is { IsEnabled: false }, $"{fetched.Count} {Said()}");
+                await Click();
+                Check("updates: a second click during a download is ignored", fetched.Count == 2, fetched.Count.ToString());
+                win.Navigate("Overview"); await Task.Delay(120); win.Navigate("Settings"); await Task.Delay(200); await Click();
+                Check("updates: coming back to Settings mid-download joins it instead of starting another", fetched.Count == 2, fetched.Count.ToString());
+                hold.SetResult(null); await Task.Delay(300);
+                UpdateService.Fetch = () => Task.FromResult($"{{\"tag_name\":\"v99.0.0\",\"html_url\":\"{at}tag/v99.0.0\",\"assets\":[]}}"); await Click();
+                Check("updates: a release with nothing for this copy is offered, not reported as a failed download", Said().Contains("99.0.0") && !Said().Contains("couldn't be downloaded") && fetched.Count == 2, Said());
+                Check("updates: the release page is offered", Walk(win).OfType<Button>().Any(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "ViewRelease" && b.IsVisible));
+                var opened = new List<string>(); var openUrl = MainWindow.OpenUrl; MainWindow.OpenUrl = opened.Add;
+                var bad = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "tempo-uitest-badupdate-" + Guid.NewGuid().ToString("N") + ".exe");
+                System.IO.File.WriteAllText(bad, "not an installer");
+                UpdateService.Fetch = () => Task.FromResult(Release("99.0.0"));
+                UpdateService.Download = a => Task.FromResult<(string, string)?>((bad, new string('0', 64)));
+                await Click();
+                Check("updates: an update that can't be applied says so and offers the release page, without opening a browser", Said().Contains("Couldn't update") && opened.Count == 0 && Walk(win).OfType<Button>().Any(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "ViewRelease" && b.IsVisible), $"{Said()} / opened {opened.Count}");
+                MainWindow.OpenUrl = openUrl;
+                UpdateService.Fetch = async () => { await Task.Delay(100); return Release(UpdateService.CurrentVersion); };
+                var focusable = Now()!; focusable.Focus(); var hadFocus = focusable.IsKeyboardFocused; await Click();
+                Check("updates: the button keeps keyboard focus after checking", hadFocus && focusable.IsKeyboardFocused, $"had {hadFocus}, has {focusable.IsKeyboardFocused}");
+                Check("updates: checking by hand leaves automatic checks off", !State.Data.Settings.CheckUpdates);
+                if (Now() is { } shown)
+                {
+                    shown.BringIntoView(); await Task.Delay(300);
+                    var el = (FrameworkElement)win.Content;
+                    var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap((int)el.ActualWidth, (int)el.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+                    bmp.Render(el); var enc = new System.Windows.Media.Imaging.PngBitmapEncoder(); enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+                    using var f = System.IO.File.Create(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(path)!, "about-updates.png")); enc.Save(f);
+                }
+                UpdateService.Fetch = fetch; UpdateService.Download = download;
+            }
         }
         catch (Exception ex) { Check("ui test ran", false, ex.ToString()); }
         Log.AppendLine(fails == 0 ? $"ALL PASSED ({passes})" : $"{fails} FAILED");

@@ -99,9 +99,7 @@ public partial class MainWindow : Window
         if (await UpdateService.CheckAsync() is not { } rel) return;
         var ver = rel.Tag.TrimStart('v');
         if (UpdateService.Pending?.Tag == rel.Tag) return;   // already downloaded and waiting for a quiet moment
-        bool installed = UpdateService.IsInstalled;
-        bool canSelfUpdate = installed ? rel.Assets.InstallerUrl != null : rel.Assets.ExeUrl != null;
-        if (!canSelfUpdate) { ShowToastAction(Loc.F("Tempo {0} is available.", ver), Loc.T("View release"), () => OpenRelease(rel.Url)); return; }
+        if (!CanSelfUpdate(rel.Assets)) { ShowToastAction(Loc.F("Tempo {0} is available.", ver), Loc.T("View release"), () => OpenRelease(rel.Url)); return; }
         if (!State.Data.Settings.AutoInstallUpdates)
         {
             ShowToastAction(Loc.F("Tempo {0} is available.", ver), Loc.T("Install update"), () => InstallUpdate(rel.Tag, rel.Assets, rel.Url, auto: false));
@@ -110,29 +108,71 @@ public partial class MainWindow : Window
         InstallUpdate(rel.Tag, rel.Assets, rel.Url, auto: true);
     }
 
+    /// <summary>Hands a web page to the browser; a seam so tests never launch one.</summary>
+    public static Action<string> OpenUrl = url =>
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+    };
+
     static void OpenRelease(string url)
     {
-        if (UpdateService.IsTrustedUrl(url))
-            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+        if (UpdateService.IsTrustedUrl(url)) OpenUrl(url);
     }
+
+    static bool CanSelfUpdate(ReleaseAssets a) => UpdateService.IsInstalled ? a.InstallerUrl != null : a.ExeUrl != null;
+
+    Task<bool>? downloading;
+
+    /// <summary>
+    /// Downloads and verifies an update, which then waits in <see cref="UpdateService.Pending"/>. A download already running is
+    /// joined instead: the automatic check and the Settings button write the same file.
+    /// </summary>
+    Task<bool> FetchUpdate(string tag, ReleaseAssets assets, string releaseUrl)
+    {
+        if (downloading is { IsCompleted: false }) return downloading;
+        return downloading = Run();
+        async Task<bool> Run()
+        {
+            if (await UpdateService.Download(assets) is not { } dl) return false;
+            UpdateService.Pending = new UpdateService.PendingUpdate(tag, dl.File, !UpdateService.IsInstalled, releaseUrl, dl.Sha256);
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Settings → About: check now and install what's there at once, whether or not automatic checks are on.
+    /// <paramref name="say"/> gets each step, with the release page when the user has to fetch it themselves. Nothing opens by itself.
+    /// </summary>
+    public async Task UpdateNowAsync(Action<string, string?> say)
+    {
+        say(Loc.T("Checking for updates…"), null);
+        var (reached, newer) = await UpdateService.CheckNowAsync();
+        if (!reached) { say(Loc.T("Couldn't check for updates. Check your internet connection and try again."), null); return; }
+        if (newer is not { } rel) { say(Loc.F("You have the latest version ({0}).", UpdateService.CurrentVersion), null); return; }
+        if (UpdateService.Pending?.Tag != rel.Tag)
+        {
+            if (!CanSelfUpdate(rel.Assets)) { say(Loc.F("Tempo {0} is available.", rel.Tag.TrimStart('v')), rel.Url); return; }
+            say(Loc.T("Downloading the update…"), null);
+            if (!await FetchUpdate(rel.Tag, rel.Assets, rel.Url)) { say(Loc.T("The update couldn't be downloaded or didn't pass its checksum."), rel.Url); return; }
+        }
+        say(Loc.T("Updating Tempo…"), null);
+        if (!ApplyPending()) say(Loc.T("Couldn't update automatically."), rel.Url);
+    }
+
+    public static void OpenReleasePage(string url) => OpenRelease(url);
 
     /// <summary>Downloads and verifies the update. On the user's click it is applied at once; automatically, once it is a quiet moment (see OnTick / app exit).</summary>
     async void InstallUpdate(string tag, ReleaseAssets assets, string releaseUrl, bool auto)
     {
-        bool portable = !UpdateService.IsInstalled;
         if (!auto) ShowToast("Downloading the update…");
-        (string File, string Sha256)? got = portable
-            ? (Environment.ProcessPath is string exe ? await UpdateService.DownloadPortableAsync(assets, exe) : null)
-            : await UpdateService.DownloadInstallerAsync(assets);
-        if (got is not { } dl)
+        if (!await FetchUpdate(tag, assets, releaseUrl))
         {
             // Unattended: never open the browser by itself, just offer the release page.
             if (auto) { ShowToastAction(Loc.T("Couldn't update automatically."), Loc.T("View release"), () => OpenRelease(releaseUrl)); return; }
             ShowToast("The update couldn't be downloaded or didn't pass its checksum. Opening the release page instead.", true);
             OpenRelease(releaseUrl); return;
         }
-        UpdateService.Pending = new UpdateService.PendingUpdate(tag, dl.File, portable, releaseUrl, dl.Sha256);
-        if (auto) TryApplyPending(); else ApplyPending();
+        if (auto) TryApplyPending(); else ApplyOrOpenRelease();
     }
 
     /// <summary>Called from OnTick: apply a waiting update once nothing would be interrupted.</summary>
@@ -140,18 +180,26 @@ public partial class MainWindow : Window
     {
         if (UpdateService.Pending == null) return;
         bool dialogOpen = Application.Current.Windows.OfType<Window>().Any(w => w != this && w is not MiniWindow && w.IsVisible);
-        if (UpdateService.ShouldAutoInstall(State.Data.Settings, State.Running, dialogOpen, Idle.IdleFor.TotalMinutes)) { ShowToast("Updating Tempo…"); ApplyPending(); }
+        if (UpdateService.ShouldAutoInstall(State.Data.Settings, State.Running, dialogOpen, Idle.IdleFor.TotalMinutes)) { ShowToast("Updating Tempo…"); ApplyOrOpenRelease(); }
     }
 
-    void ApplyPending()
+    /// <summary>Installs the waiting update and quits. False when it couldn't be applied: the caller tells the user.</summary>
+    bool ApplyPending()
     {
-        if (UpdateService.Pending is not { } p) return;
+        if (UpdateService.Pending is not { } p) return true;
         UpdateService.Pending = null;
         State.Save();
         BackupService.RunNow();
         SyncService.Run();
-        if (UpdateService.Apply(p, restart: true)) tray!.Quit();
-        else { ShowToast("The update couldn't be applied. Opening the release page instead.", true); OpenRelease(p.ReleaseUrl); }
+        if (!UpdateService.Apply(p, restart: true)) return false;
+        tray!.Quit();
+        return true;
+    }
+
+    void ApplyOrOpenRelease()
+    {
+        if (UpdateService.Pending is not { } p || ApplyPending()) return;
+        ShowToast("The update couldn't be applied. Opening the release page instead.", true); OpenRelease(p.ReleaseUrl);
     }
 
     HotkeyService? hotkey;
