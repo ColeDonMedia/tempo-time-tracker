@@ -155,6 +155,7 @@ public partial class MainWindow : Window
             say(Loc.T("Downloading the update…"), null);
             if (!await FetchUpdate(rel.Tag, rel.Assets, rel.Url)) { say(Loc.T("The update couldn't be downloaded or didn't pass its checksum."), rel.Url); return; }
         }
+        await DialogsClosed();
         say(Loc.T("Updating Tempo…"), null);
         if (!ApplyPending()) say(Loc.T("Couldn't update automatically."), rel.Url);
     }
@@ -172,15 +173,22 @@ public partial class MainWindow : Window
             ShowToast("The update couldn't be downloaded or didn't pass its checksum. Opening the release page instead.", true);
             OpenRelease(releaseUrl); return;
         }
-        if (auto) TryApplyPending(); else ApplyOrOpenRelease();
+        if (auto) TryApplyPending(); else { await DialogsClosed(); ApplyOrOpenRelease(); }
     }
 
     /// <summary>Called from OnTick: apply a waiting update once nothing would be interrupted.</summary>
+    bool DialogOpen => Application.Current.Windows.OfType<Window>().Any(w => w != this && w is not MiniWindow && w.IsVisible);
+
+    /// <summary>Installing quits without asking, so an install the user started waits for any dialog they opened during the download.</summary>
+    async Task DialogsClosed()
+    {
+        while (DialogOpen) await Task.Delay(500);
+    }
+
     void TryApplyPending()
     {
         if (UpdateService.Pending == null) return;
-        bool dialogOpen = Application.Current.Windows.OfType<Window>().Any(w => w != this && w is not MiniWindow && w.IsVisible);
-        if (UpdateService.ShouldAutoInstall(State.Data.Settings, State.Running, dialogOpen, Idle.IdleFor.TotalMinutes)) { ShowToast("Updating Tempo…"); ApplyOrOpenRelease(); }
+        if (UpdateService.ShouldAutoInstall(State.Data.Settings, State.Running, DialogOpen, Idle.IdleFor.TotalMinutes)) { ShowToast("Updating Tempo…"); ApplyOrOpenRelease(); }
     }
 
     /// <summary>Installs the waiting update and quits. False when it couldn't be applied: the caller tells the user.</summary>

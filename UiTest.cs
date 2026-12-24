@@ -311,6 +311,15 @@ public static class UiTest
                 UpdateService.Download = a => Task.FromResult<(string, string)?>((bad, new string('0', 64)));
                 await Click();
                 Check("updates: an update that can't be applied says so and offers the release page, without opening a browser", Said().Contains("Couldn't update") && opened.Count == 0 && Walk(win).OfType<Button>().Any(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "ViewRelease" && b.IsVisible), $"{Said()} / opened {opened.Count}");
+                System.IO.File.WriteAllText(bad, "not an installer");
+                var slow = new TaskCompletionSource<(string, string)?>();
+                UpdateService.Download = a => slow.Task;
+                await Click();
+                var typing = new Window { Owner = win, Width = 240, Height = 120 }; typing.Show();
+                slow.SetResult((bad, new string('0', 64))); await Task.Delay(700);
+                Check("updates: nothing is installed while a dialog is open, so what's typed there isn't lost", !Said().Contains("Couldn't update") && System.IO.File.Exists(bad), Said());
+                typing.Close(); await Task.Delay(1200);
+                Check("updates: the install goes ahead once the dialog closes", Said().Contains("Couldn't update") && opened.Count == 0, Said());
                 MainWindow.OpenUrl = openUrl;
                 UpdateService.Fetch = async () => { await Task.Delay(100); return Release(UpdateService.CurrentVersion); };
                 var focusable = Now()!; focusable.Focus(); var hadFocus = focusable.IsKeyboardFocused; await Click();
