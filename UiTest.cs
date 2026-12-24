@@ -280,7 +280,18 @@ public static class UiTest
                 win.Navigate("Settings"); await Task.Delay(200);
                 Button? Now() => Walk(win).OfType<Button>().FirstOrDefault(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "CheckNow");
                 string Said() => Walk(win).OfType<TextBlock>().FirstOrDefault(t => System.Windows.Automation.AutomationProperties.GetAutomationId(t) == "UpdateStatus")?.Text ?? "";
-                async Task Click() { if (Now() is { IsEnabled: true } b) { ((System.Windows.Automation.Provider.IInvokeProvider)new ButtonAutomationPeer(b).GetPattern(PatternInterface.Invoke)).Invoke(); await Task.Delay(300); } }
+                // Invoke is queued below rendering, so a busy machine runs it late: wait for the click to arrive, not for a fixed time.
+                async Task Click()
+                {
+                    if (Now() is not { IsEnabled: true } b) return;
+                    var arrived = new TaskCompletionSource();
+                    RoutedEventHandler seen = (_, _) => arrived.TrySetResult();
+                    b.Click += seen;
+                    ((System.Windows.Automation.Provider.IInvokeProvider)new ButtonAutomationPeer(b).GetPattern(PatternInterface.Invoke)).Invoke();
+                    await Task.WhenAny(arrived.Task, Task.Delay(10000));
+                    b.Click -= seen;
+                    await Task.Delay(300);
+                }
                 Check("updates: the About card has a 'Check for updates' button, usable with automatic checks off", Now() is { IsEnabled: true });
                 UpdateService.Fetch = () => Task.FromResult(Release(UpdateService.CurrentVersion)); await Click();
                 Check("updates: on the latest version it says so", Said().Contains("latest version") && Said().Contains(UpdateService.CurrentVersion), Said());
